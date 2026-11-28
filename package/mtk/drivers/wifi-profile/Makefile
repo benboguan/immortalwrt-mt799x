@@ -157,7 +157,7 @@ endef
 define Package/wifi-dats/install
 	$(INSTALL_DIR) $(1)/sbin/
 	$(INSTALL_DIR) $(1)/etc/wireless/mediatek/
-	echo $(PKG_VERSION) > $(1)/etc/wireless/mediatek/version
+	#echo $(PKG_VERSION) > $(1)/etc/wireless/mediatek/version
 
 	if [ "$$(CONFIG_WIFI_SCRIPT_SUPPORT)" = "y" ]; then \
 		$(INSTALL_DIR) $(1)/sbin/; \
@@ -194,8 +194,17 @@ ifneq ($(CONFIG_MTK_WIFI7_PROFILING_SUPPORT),y)
 		$(INSTALL_DATA) ./files/mt7990/* $(1)/etc/wireless/mediatek/; \
 		if [ "$$(CONFIG_MTK_WIFI7_SKU_TYPE)" = "BE19000" ] ; then \
 			sed -i "s/MT7990_EEPROM_iFEM233.bin/MT7990_EEPROM.bin/" $(1)/etc/wireless/mediatek/l1profile.dat; \
+		elif [ "$$(CONFIG_MTK_WIFI7_SKU_TYPE)" = "BE14000" ] ; then \
+			sed -i 's/HT_TxStream=4/HT_TxStream=2/g' $(1)/etc/wireless/mediatek/mt7990.b0.dat; \
+			sed -i 's/HT_RxStream=4/HT_RxStream=2/g' $(1)/etc/wireless/mediatek/mt7990.b0.dat; \
+			sed -i 's/HT_TxStream=4/HT_TxStream=3/g' $(1)/etc/wireless/mediatek/mt7990.b1.dat; \
+			sed -i 's/HT_RxStream=4/HT_RxStream=3/g' $(1)/etc/wireless/mediatek/mt7990.b1.dat; \
+			sed -i 's/HT_TxStream=4/HT_TxStream=3/g' $(1)/etc/wireless/mediatek/mt7990.b2.dat; \
+			sed -i 's/HT_RxStream=4/HT_RxStream=3/g' $(1)/etc/wireless/mediatek/mt7990.b2.dat; \
 		elif [ "$$(CONFIG_MTK_WIFI7_SKU_TYPE)" = "BE13000_255" ] ; then \
 			sed -i "s/MT7990_EEPROM_iFEM233.bin/MT7990_EEPROM_255_eFEM.bin/" $(1)/etc/wireless/mediatek/l1profile.dat; \
+			sed -i 's/HT_TxStream=4/HT_TxStream=2/g' $(1)/etc/wireless/mediatek/mt7990.b0.dat; \
+			sed -i 's/HT_RxStream=4/HT_RxStream=2/g' $(1)/etc/wireless/mediatek/mt7990.b0.dat; \
 			$(CP) ./files/mt7990/mt7990.b1.5g.dat $(1)/etc/wireless/mediatek/mt7990.b1.dat; \
 			$(CP) ./files/mt7990/mt7990.b2.5g.dat $(1)/etc/wireless/mediatek/mt7990.b2.dat; \
 		fi; \
@@ -221,6 +230,15 @@ ifneq ($(CONFIG_MTK_WIFI7_PROFILING_SUPPORT),y)
 			sed -i "s/mt7992.1.dat/mt7992.1_1.dat/" $(1)/etc/wireless/l1profile_1.dat; \
 		else \
 			$(INSTALL_DATA) ./files/mt7992/*.dat $(1)/etc/wireless/mediatek/; \
+			if [ "$$(CONFIG_MTK_WIFI7_SKU_TYPE)" = "BE6500" ] ; then \
+				sed -i 's/HT_TxStream=4/HT_TxStream=2/g' $(1)/etc/wireless/mediatek/mt7992.b0.dat; \
+				sed -i 's/HT_RxStream=4/HT_RxStream=2/g' $(1)/etc/wireless/mediatek/mt7992.b0.dat; \
+			elif [ "$$(CONFIG_MTK_WIFI7_SKU_TYPE)" = "BE5040" ] ; then \
+				sed -i 's/HT_TxStream=4/HT_TxStream=2/g' $(1)/etc/wireless/mediatek/mt7992.b0.dat; \
+				sed -i 's/HT_RxStream=4/HT_RxStream=2/g' $(1)/etc/wireless/mediatek/mt7992.b0.dat; \
+				sed -i 's/HT_TxStream=4/HT_TxStream=3/g' $(1)/etc/wireless/mediatek/mt7992.b1.dat; \
+				sed -i 's/HT_RxStream=4/HT_RxStream=3/g' $(1)/etc/wireless/mediatek/mt7992.b1.dat; \
+			fi; \
 		fi; \
 	fi
 
