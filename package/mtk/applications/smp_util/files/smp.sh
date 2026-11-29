@@ -19,6 +19,22 @@ CPU_AFFINITY_ADD()
 	eval CPU${1}_AFFINITY=\"\$CPU${1}_AFFINITY $2\"
 }
 
+# $1: /proc/interrupts 里该中断的 label 关键字；$2: 取第几个匹配（默认 1）
+# MT7992 这一代的中断号在不同内核/dts 下会变，写死数字必然错位，这里按 label 反查。
+# 注意：返回的是 "物理中断号"(hwirq，即控制器类型后面那一列)，与 get_virtual_irq 的
+# PHY_POS 口径一致；不要返回第一列的虚拟号，否则 p2v 会全部落空。
+# 查不到返回空，由调用方回退到默认值。
+irq_by_label()
+{
+	local pat="$1"
+	local nth="${2:-1}"
+
+	awk -v p="$pat" -v n="$nth" -v pos=$((NUM_OF_CPU + 3)) '
+		{ irq = $1; sub(/:/, "", irq) }
+		irq ~ /^[0-9]+$/ && index($0, p) { c++; if (c == n) { print $pos; exit } }
+	' /proc/interrupts
+}
+
 # $1: CPU#
 # $2: Interface name for added.
 CPU_RPS_ADD()
@@ -84,23 +100,29 @@ MT7990_whnat()
 
 	#Physical IRQ# setting
 	PCIe0=
-	eth_tx=229
 
-	#Ethernet RSS feature enables 4 Rx rings
-	eth_rx0=221
-	eth_rx1=222
-	eth_rx2=223
-	eth_rx3=224
-	usb_irq=204
-	if [ -d "/proc/warp_ctrl/warp0" ]; then
-		wifi1_irq=237
-		wifi2_irq=238
-		wifi3_irq=
-	else
-		wifi1_irq=237
-		wifi2_irq=238
-		wifi3_irq=
-	fi
+	# MT799x + WED 的中断号随内核/dts 变化。H5000M 实测(物理 hwirq / 虚拟 irq)：
+	# ether 221..224+229 / 69,70,71,72,74；wed 237 / 68；xhci 204 / 83。
+	# 这里探测出来的都是物理号，交给 get_virtual_irq 换虚拟号后写 smp_affinity。
+	eth_rx0=`irq_by_label "15100000.ethernet" 1`
+	eth_rx1=`irq_by_label "15100000.ethernet" 2`
+	eth_rx2=`irq_by_label "15100000.ethernet" 3`
+	eth_rx3=`irq_by_label "15100000.ethernet" 4`
+	eth_tx=`irq_by_label "15100000.ethernet" 5`
+	usb_irq=`irq_by_label "xhci" 1`
+	# WED 平台没有 per-band 独立中断：Wi-Fi 收包走 wed 合并中断，vec_data0 是同一
+	# WED 块的数据队列(hwirq=0)，不与 wed 拆到两个核上，保持内核默认亲和。
+	wifi1_irq=`irq_by_label "wed" 1`
+	wifi2_irq=238
+	wifi3_irq=
+
+	[ -n "$eth_rx0" ] || eth_rx0=221
+	[ -n "$eth_rx1" ] || eth_rx1=222
+	[ -n "$eth_rx2" ] || eth_rx2=223
+	[ -n "$eth_rx3" ] || eth_rx3=224
+	[ -n "$eth_tx"  ] || eth_tx=229
+	[ -n "$usb_irq" ] || usb_irq=204
+	[ -n "$wifi1_irq" ] || wifi1_irq=237
 
 	# Please update the CPU binding in each cases.
 	# CPU#_AFFINITY="add binding irq number here"
@@ -725,19 +747,15 @@ get_wifi_if_name()
 		#wifi_if1s=`l1dat idx2if 1`
 		#wifi_if2s=`l1dat idx2if 2`
 		#wifi_if3s=`l1dat idx2if 3`
-		board=$(board_name)
-		case $board in
-		*7988*|*7523*)
-			wifi_if1s=`l1dat zone2if dev00`
-			wifi_if2s=`l1dat zone2if dev01`
-			wifi_if3s=`l1dat zone2if dev02`
-			;;
-		*)
-			wifi_if1s=`l1dat zone2if dev1`
-			wifi_if2s=`l1dat zone2if dev2`
-			wifi_if3s=`l1dat zone2if dev3`
-			;;
-		esac
+		# l1profile 里 band 的编号跟芯片代次走：老的 dev1/dev2/dev3，MT7992 这一代
+		# 是 dev00/dev01/dev02（H5000M 实测：dev1~dev3 全空、dev00/01 = ra0/rai0）。
+		# 按 board 名猜容易漏，直接先查 devN，空了再查 dev0N。
+		wifi_if1s=`l1dat zone2if dev1`
+		[ -n "$wifi_if1s" ] || wifi_if1s=`l1dat zone2if dev00`
+		wifi_if2s=`l1dat zone2if dev2`
+		[ -n "$wifi_if2s" ] || wifi_if2s=`l1dat zone2if dev01`
+		wifi_if3s=`l1dat zone2if dev3`
+		[ -n "$wifi_if3s" ] || wifi_if3s=`l1dat zone2if dev02`
 
 		wifi1=`echo $wifi_if1s | awk '{print $1}'`
 		wifi1_prefix=`echo $wifi_if1s | awk '{print $2}'`
