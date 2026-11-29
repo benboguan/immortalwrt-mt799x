@@ -4645,14 +4645,13 @@ static unsigned int mtk_hnat_nf_post_routing(
 #if 1 /* ASUS: skip specific VID */
 		for (int i = 0; i < hw_path.num_vlans; i++) {
 			if (check_vlan(hw_path.vlan_id[i]))
-				break;
+				goto skip_bind;
 		}
 		if (skb->vlan_tci) {
 			u16 vid = skb->vlan_tci & VLAN_VID_MASK;
 
-			if (check_vlan(vid)) {
-				break;
-			}
+			if (check_vlan(vid))
+				goto skip_bind;
 		}
 #endif
 
@@ -4744,6 +4743,11 @@ static unsigned int mtk_hnat_nf_post_routing(
 			return -1;
 		break;
 	}
+
+	return 0;
+skip_bind:
+	if (debug_level >= 7)
+		trace_printk("[%s] skip bind, vid hit skip_vid list\n", __func__);
 
 	return 0;
 }
