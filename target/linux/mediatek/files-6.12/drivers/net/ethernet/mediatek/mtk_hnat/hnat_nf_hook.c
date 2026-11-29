@@ -2776,6 +2776,7 @@ static int skb_to_hnat_info(struct sk_buff *skb,
 				entry.ipv4_hnapt.sp_tag = htons(ETH_P_IP);
 
 				entry.ipv4_hnapt.iblk2.dscp = iph->tos;
+				dscp = iph->tos;
 				if (hnat_priv->data->per_flow_accounting)
 					entry.ipv4_hnapt.iblk2.mibf = 1;
 

@@ -1,45 +1,45 @@
-interface=$1
-array=(${interface//,/ })
-        PPP_NUM=0
+#!/bin/sh
+# 多 WAN 负载均衡的 mark 打标部分（nft 版）。
+# 原版用 iptables -m statistic --mode nth；这里等价为 nft 的 numgen inc mod N。
+# 表由 /usr/sbin/eqos start 创建，规则一律追加到 inet eqos 的 pre/post 链。
 
-        for var in ${array[@]}
-        do
-        let PPP_NUM=PPP_NUM+1
-        done
-        
-        i=0
-        for var in ${array[@]}
-        do
-        ipaddr=$(ip route show |grep default | grep $var | awk '{print $3 }')
-        iptables -t mangle -D PREROUTING -i br-lan -m conntrack --ctstate NEW -m statistic --mode nth --every $PPP_NUM --packet $i -j CONNMARK --set-mark 2"$i"
-        iptables -t mangle -D PREROUTING -i br-lan -m connmark --mark 2"$i" -j MARK --set-mark 2"$i"
-        iptables -t mangle -A PREROUTING -i br-lan -m conntrack --ctstate NEW -m statistic --mode nth --every $PPP_NUM --packet $i -j CONNMARK --set-mark 2"$i"
-        iptables -t mangle -A PREROUTING -i br-lan -m connmark --mark 2"$i" -j MARK --set-mark 2"$i"
-        ip rule del table 2"$i"0
-        ip rule add fwmark 2"$i" table 2"$i"0
-        ip route del default table 2"$i"0
-        ip route add default via $ipaddr dev $var table 2"$i"0
-        let i=i+1
-        done
-        
-        
-        i=0
-        for var in ${array[@]}
-        do
-        ipaddr=$(ip route show |grep default | grep $var | awk '{print $3 }')
-        iptables -t mangle -D PREROUTING  -m conntrack --ctstate NEW -d $ipaddr/24 -j MARK --set-mark 2"$i"
-        iptables -t mangle -A PREROUTING  -m conntrack --ctstate NEW -d $ipaddr/24 -j MARK --set-mark 2"$i"
-        let i=i+1
-        done
-        
-        iptables -t mangle -D PREROUTING -p tcp --dport 443 -m conntrack --ctstate NEW -j MARK --set-mark 20
-        iptables -t mangle -A PREROUTING -p tcp --dport 443 -m conntrack --ctstate NEW -j MARK --set-mark 20
-        
-        iptables -t mangle -D PREROUTING -p udp --dport 443 -m conntrack --ctstate NEW -j MARK --set-mark 20
-        iptables -t mangle -A PREROUTING -p udp --dport 443 -m conntrack --ctstate NEW -j MARK --set-mark 20
-        
-        iptables -t mangle -D POSTROUTING -m conntrack --ctstate NEW -j CONNMARK --save-mark
-        iptables -t mangle -A POSTROUTING -m conntrack --ctstate NEW -j CONNMARK --save-mark
-        iptables -t mangle -D PREROUTING -i br-lan -m conntrack --ctstate ESTABLISHED,RELATED -j CONNMARK --restore-mark
-        iptables -t mangle -A PREROUTING -i br-lan -m conntrack --ctstate ESTABLISHED,RELATED -j CONNMARK --restore-mark
-        ip route flush cache
+interface="$1"
+[ -n "$interface" ] || exit 0
+
+dev=$(uci -q get eqos.config.dev)
+[ -n "$dev" ] || dev=br-lan
+
+array=$(echo "$interface" | tr ',' ' ')
+
+n=0
+for var in $array; do
+	n=$((n + 1))
+done
+
+i=0
+for var in $array; do
+	ipaddr=$(ip route show | grep default | grep -w "$var" | awk '{print $3}' | head -1)
+	[ -n "$ipaddr" ] || { i=$((i + 1)); continue; }
+
+	# 新建连接按 1/N 轮转分配链路
+	nft add rule inet eqos pre ct state new numgen inc mod "$n" == "$i" \
+		ct mark set "2$i" 2>/dev/null
+	# 同一连接后续报文按 connmark 复原
+	nft add rule inet eqos pre ct mark "2$i" meta mark set "2$i" 2>/dev/null
+	# 某条链路的对端网段固定走该链路
+	nft add rule inet eqos pre ct state new ip daddr "$ipaddr/24" meta mark set "2$i" 2>/dev/null
+
+	ip rule del table "2${i}0" 2>/dev/null
+	ip rule add fwmark "2$i" table "2${i}0" 2>/dev/null
+	ip route del default table "2${i}0" 2>/dev/null
+	ip route add default via "$ipaddr" dev "$var" table "2${i}0" 2>/dev/null
+
+	i=$((i + 1))
+done
+
+# QUIC / HTTPS 优先走第二条链路（原版 hardcode mark 20）
+nft add rule inet eqos pre ct state new tcp dport 443 meta mark set 20 2>/dev/null
+nft add rule inet eqos pre ct state new udp dport 443 meta mark set 20 2>/dev/null
+
+ip route flush cache 2>/dev/null
+exit 0

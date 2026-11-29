@@ -80,24 +80,20 @@ process_existing_leases() {
             MARK_VALUE=$EXISTING_MARK
         fi
 	    idpair=$((MARK_VALUE+32))
-        # 添加iptables规则，基于MAC和IP地址给这个设备打上MARK
-	iptables -t mangle -D eqos -s $IP -j DSCP --set-dscp ${MARK_VALUE}
-	iptables -t mangle -D eqos -d $IP -j DSCP --set-dscp ${idpair}
-	ip6tables -t mangle -D eqos -m mac --mac-source $MAC -j MARK --set-mark ${MARK_VALUE}
-	ebtables -t nat -D eqos -p ipv6 -d $MAC -j mark --mark-set ${idpair}
-	iptables -t mangle -A eqos -s $IP -j DSCP --set-dscp ${MARK_VALUE}
-	iptables -t mangle -A eqos -d $IP -j DSCP --set-dscp ${idpair}
-	ip6tables -t mangle -A eqos -m mac --mac-source $MAC -j MARK --set-mark ${MARK_VALUE}
-	ebtables -t nat -A eqos -A ipv6 -d $MAC -j mark --mark-set ${idpair}
+        # nft 版打标（iptables/ebtables 已不存在）：DSCP = QDMA 队列号
+	nft add rule inet eqos clients ip saddr $IP ip dscp set ${MARK_VALUE} 2>/dev/null
+	nft add rule inet eqos clients ip daddr $IP ip dscp set ${idpair} 2>/dev/null
+	if [ "$(uci -q get eqos.config.ipv6enabled)" = "1" ]; then
+		nft add rule inet eqos clients ether saddr $MAC ip6 dscp set ${MARK_VALUE} 2>/dev/null
+		nft add rule inet eqos clients ether daddr $MAC ip6 dscp set ${idpair} 2>/dev/null
+	fi
     done < "$LEASE_FILE"
 }
 
 if [ "$ACTION" = "init" ]; then
-    rm /tmp/dhcp_mac_mark_mapping
+    rm -f /tmp/dhcp_mac_mark_mapping
     load_mapping
-    iptables -t mangle -F eqos
-    ip6tables -t mangle -F eqos
-    ebtables -t nat  -F eqos
+    /usr/sbin/eqos flush
     process_existing_leases
 fi
 

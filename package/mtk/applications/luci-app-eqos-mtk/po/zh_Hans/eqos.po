@@ -53,13 +53,11 @@ msgstr "IPV4 地址"
 msgid "IPV6 host"
 msgstr "IPV6 主机"
 
-
 msgid "Total download bandwidth."
 msgstr "总下载带宽。"
 
 msgid "InterfaceName(start from 0)"
 msgstr "分流接口序号(从0开始,留空则负载均衡)"
-
 
 #: applications/luci-app-eqos/htdocs/luci-static/resources/view/eqos.js:19
 msgid "Network speed control service.(Compatiable with Mediatek HNAT)"
@@ -89,3 +87,15 @@ msgstr "下载速度 (kbit/s)"
 msgid "Upload speed (kbit/s)"
 msgstr "上传速度 (kbit/s)"
 
+#: applications/luci-app-eqos-mtk/htdocs/luci-static/resources/view/eqos.js
+msgid "LAN device to shape"
+msgstr "限速作用的 LAN 接口"
+
+msgid "Interface that all shaped clients hang on (default br-lan). tc qdisc and nft rules are attached to this device."
+msgstr "所有被限速客户端所在的接口（默认 br-lan）。tc 队列与 nft 规则都挂在这个设备上。"
+
+msgid "PPE HQoS DSCP mapping"
+msgstr "PPE HQoS DSCP 映射"
+
+msgid "Turn on hnat_setting type 13 so that PPE maps packet DSCP to the QDMA queue. Without it, the DSCP marks set by EQoS never reach the hardware queues and shaping silently does nothing."
+msgstr "打开 hnat_setting 类型 13，让 PPE 按报文 DSCP 选择 QDMA 队列。不开它，EQoS 打的 DSCP 根本进不了硬件队列，限速会静默失效。"

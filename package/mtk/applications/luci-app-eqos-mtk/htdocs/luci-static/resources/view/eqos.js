@@ -8,7 +8,8 @@ return view.extend({
 	load: function() {
 		return Promise.all([
 			uci.load('eqos'),
-			network.getHostHints()
+			network.getHostHints(),
+			network.getDevices()
 		]);
 	},
 
@@ -22,6 +23,19 @@ return view.extend({
 
 		o = s.option(form.Flag, 'enabled', _('Enable'));
 		o.default = o.disabled;
+		o.rmempty = false;
+
+		o = s.option(form.ListValue, 'dev', _('LAN device to shape'),
+			_('Interface that all shaped clients hang on (default br-lan). tc qdisc and nft rules are attached to this device.'));
+		o.default = 'br-lan';
+		o.rmempty = false;
+		for (var dev of (data[2] || []))
+			o.value(dev.getName(), '%s (%s)'.format(dev.getName(), dev.getType() || _('unknown')));
+		o.value('br-lan', 'br-lan');
+
+		o = s.option(form.Flag, 'dscp_enable', _('PPE HQoS DSCP mapping'),
+			_('Turn on hnat_setting type 13 so that PPE maps packet DSCP to the QDMA queue. Without it, the DSCP marks set by EQoS never reach the hardware queues and shaping silently does nothing.'));
+		o.default = o.enabled;
 		o.rmempty = false;
 		
 		o = s.option(form.Value, 'interface', _('Load balance'),

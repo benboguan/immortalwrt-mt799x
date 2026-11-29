@@ -1,12 +1,19 @@
 # The bandwidth unit is Mbit/s
 config eqos 'config'
 	option enabled      0
+	option dev          "br-lan"
+	option dscp_enable  1
+	option bind_rate    1
 	option download     100
 	option upload       20
+	option ipv6enabled  0
+	option smarthqos    0
 
 # Limiting the bandwidth of a single Device
 #config device
 #	option ip       "192.168.1.100"
+#	option mac      ""
 #	option download 10
 #	option upload   5
-#	option comment  1
+#	option comment  "kids-pc"
+#	option interfacename ""
