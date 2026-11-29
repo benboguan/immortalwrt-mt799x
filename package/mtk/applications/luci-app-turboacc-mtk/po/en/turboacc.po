@@ -725,3 +725,39 @@ msgstr "HNAT bind rate threshold (pps)"
 
 msgid "Default 30."
 msgstr "Default 30."
+
+msgid "HNAT bind rate threshold (pps)"
+msgstr "HNAT bind rate threshold (pps)"
+
+msgid "Packets per second a single flow must reach before PPE promotes its entry to BIND. 0/1 = bind on the very first hit (recommended for home use); 30 (MTK default) means a flow needs a steady 30 pps, which ordinary browsing / IM / DNS traffic never reaches, so almost nothing gets bound."
+msgstr "Packets per second a single flow must reach before PPE promotes its entry to BIND. 0/1 = bind on the very first hit (recommended for home use); 30 (MTK default) means a flow needs a steady 30 pps, which ordinary browsing / IM / DNS traffic never reaches, so almost nothing gets bound."
+
+msgid "BIND TCP lifetime (s)"
+msgstr "BIND TCP lifetime (s)"
+
+msgid "Aging time of a bound TCP entry, hnat_setting type 2, MTK default 7s. Too small causes frequent re-bind on long connections; too large keeps dead entries occupying the FOE table."
+msgstr "Aging time of a bound TCP entry, hnat_setting type 2, MTK default 7s. Too small causes frequent re-bind on long connections; too large keeps dead entries occupying the FOE table."
+
+msgid "BIND FIN lifetime (s)"
+msgstr "BIND FIN lifetime (s)"
+
+msgid "Aging time of a TCP FIN entry, hnat_setting type 3, MTK default 1s."
+msgstr "Aging time of a TCP FIN entry, hnat_setting type 3, MTK default 1s."
+
+msgid "BIND UDP lifetime (s)"
+msgstr "BIND UDP lifetime (s)"
+
+msgid "Aging time of a bound UDP entry, hnat_setting type 4, MTK default 12s. UDP entries (QUIC / game / DNS) are the first to be evicted under load."
+msgstr "Aging time of a bound UDP entry, hnat_setting type 4, MTK default 12s. UDP entries (QUIC / game / DNS) are the first to be evicted under load."
+
+msgid "BIND TCP keep-alive interval (s)"
+msgstr "BIND TCP keep-alive interval (s)"
+
+msgid "Keep-alive refresh interval of bound TCP entries, hnat_setting type 5, MTK default 1s."
+msgstr "Keep-alive refresh interval of bound TCP entries, hnat_setting type 5, MTK default 1s."
+
+msgid "BIND UDP keep-alive interval (s)"
+msgstr "BIND UDP keep-alive interval (s)"
+
+msgid "Keep-alive refresh interval of bound UDP entries, hnat_setting type 6, MTK default 1s."
+msgstr "Keep-alive refresh interval of bound UDP entries, hnat_setting type 6, MTK default 1s."

@@ -797,3 +797,40 @@ msgstr "启用 IPv6 HNAT。"
 
 msgid "Default 30."
 msgstr "默认 30。"
+
+#: applications/luci-app-turboacc/htdocs/luci-static/resources/view/turboacc.js
+msgid "HNAT bind rate threshold (pps)"
+msgstr "HNAT 绑定速率阈值（pps）"
+
+msgid "Packets per second a single flow must reach before PPE promotes its entry to BIND. 0/1 = bind on the very first hit (recommended for home use); 30 (MTK default) means a flow needs a steady 30 pps, which ordinary browsing / IM / DNS traffic never reaches, so almost nothing gets bound."
+msgstr "单条流每秒需要达到多少包，PPE 才把条目升级为 BIND。0/1 表示首个报文即绑定（家用推荐）；MTK 默认的 30 要求这条流稳定跑满 30 pps，普通网页、微信、DNS 这类小包流量永远达不到，结果就是几乎什么都绑不上。"
+
+msgid "BIND TCP lifetime (s)"
+msgstr "BIND TCP 存活时间（秒）"
+
+msgid "Aging time of a bound TCP entry, hnat_setting type 2, MTK default 7s. Too small causes frequent re-bind on long connections; too large keeps dead entries occupying the FOE table."
+msgstr "已绑定 TCP 条目的老化时间，对应 hnat_setting 类型 2，MTK 默认 7 秒。设太小会让长连接频繁重绑；太大则死条目长期占用 FOE 表。"
+
+msgid "BIND FIN lifetime (s)"
+msgstr "BIND FIN 存活时间（秒）"
+
+msgid "Aging time of a TCP FIN entry, hnat_setting type 3, MTK default 1s."
+msgstr "TCP FIN 条目的老化时间，对应 hnat_setting 类型 3，MTK 默认 1 秒。"
+
+msgid "BIND UDP lifetime (s)"
+msgstr "BIND UDP 存活时间（秒）"
+
+msgid "Aging time of a bound UDP entry, hnat_setting type 4, MTK default 12s. UDP entries (QUIC / game / DNS) are the first to be evicted under load."
+msgstr "已绑定 UDP 条目的老化时间，对应 hnat_setting 类型 4，MTK 默认 12 秒。UDP 条目（QUIC／游戏／DNS）在负载下最容易被淘汰。"
+
+msgid "BIND TCP keep-alive interval (s)"
+msgstr "BIND TCP 保活间隔（秒）"
+
+msgid "Keep-alive refresh interval of bound TCP entries, hnat_setting type 5, MTK default 1s."
+msgstr "已绑定 TCP 条目的保活刷新间隔，对应 hnat_setting 类型 5，MTK 默认 1 秒。"
+
+msgid "BIND UDP keep-alive interval (s)"
+msgstr "BIND UDP 保活间隔（秒）"
+
+msgid "Keep-alive refresh interval of bound UDP entries, hnat_setting type 6, MTK default 1s."
+msgstr "已绑定 UDP 条目的保活刷新间隔，对应 hnat_setting 类型 6，MTK 默认 1 秒。"

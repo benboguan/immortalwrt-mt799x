@@ -291,14 +291,22 @@ start_service() {
 			hwrite "$hnat_path/xlat_toggle" "$fastpath_mh_xlat" || \
 				logger -t turboacc "WARNING: failed to write xlat_toggle"
 
-			# 3.8 HNAT 主参数（IPv6 / guest / macvlan / bind_rate）
+			# 3.8 HNAT 主参数（IPv6 / guest / macvlan / bind_rate / 条目生命周期）
 			local fastpath_mh_eth_hnat_v6 fastpath_mh_eth_hnat_guest
 			local fastpath_mh_eth_hnat_macvlan fastpath_mh_eth_hnat_bind_rate
+			local fastpath_mh_eth_hnat_bind_life_tcp fastpath_mh_eth_hnat_bind_life_fin
+			local fastpath_mh_eth_hnat_bind_life_udp
+			local fastpath_mh_eth_hnat_ka_tcp fastpath_mh_eth_hnat_ka_udp
 
 			config_get_bool fastpath_mh_eth_hnat_v6 "config" "fastpath_mh_eth_hnat_v6" "1"
 			config_get_bool fastpath_mh_eth_hnat_guest "config" "fastpath_mh_eth_hnat_guest" "1"
 			config_get_bool fastpath_mh_eth_hnat_macvlan "config" "fastpath_mh_eth_hnat_macvlan" "0"
-			config_get fastpath_mh_eth_hnat_bind_rate "config" "fastpath_mh_eth_hnat_bind_rate" "30"
+			config_get fastpath_mh_eth_hnat_bind_rate "config" "fastpath_mh_eth_hnat_bind_rate" "10"
+			config_get fastpath_mh_eth_hnat_bind_life_tcp "config" "fastpath_mh_eth_hnat_bind_life_tcp" "7"
+			config_get fastpath_mh_eth_hnat_bind_life_fin "config" "fastpath_mh_eth_hnat_bind_life_fin" "1"
+			config_get fastpath_mh_eth_hnat_bind_life_udp "config" "fastpath_mh_eth_hnat_bind_life_udp" "12"
+			config_get fastpath_mh_eth_hnat_ka_tcp "config" "fastpath_mh_eth_hnat_ka_tcp" "1"
+			config_get fastpath_mh_eth_hnat_ka_udp "config" "fastpath_mh_eth_hnat_ka_udp" "1"
 
 			hwrite "$hnat_path/hnat_setting" "11 $fastpath_mh_eth_hnat_v6" || \
 				logger -t turboacc "WARNING: failed to write hnat_setting (IPv6)"
@@ -308,6 +316,16 @@ start_service() {
 				logger -t turboacc "WARNING: failed to write hnat_setting (macvlan/wan)"
 			hwrite "$hnat_path/hnat_setting" "1 $fastpath_mh_eth_hnat_bind_rate" || \
 				logger -t turboacc "WARNING: failed to write hnat_setting (binding threshold)"
+			hwrite "$hnat_path/hnat_setting" "2 $fastpath_mh_eth_hnat_bind_life_tcp" || \
+				logger -t turboacc "WARNING: failed to write hnat_setting (TCP bind lifetime)"
+			hwrite "$hnat_path/hnat_setting" "3 $fastpath_mh_eth_hnat_bind_life_fin" || \
+				logger -t turboacc "WARNING: failed to write hnat_setting (FIN bind lifetime)"
+			hwrite "$hnat_path/hnat_setting" "4 $fastpath_mh_eth_hnat_bind_life_udp" || \
+				logger -t turboacc "WARNING: failed to write hnat_setting (UDP bind lifetime)"
+			hwrite "$hnat_path/hnat_setting" "5 $fastpath_mh_eth_hnat_ka_tcp" || \
+				logger -t turboacc "WARNING: failed to write hnat_setting (TCP keep-alive)"
+			hwrite "$hnat_path/hnat_setting" "6 $fastpath_mh_eth_hnat_ka_udp" || \
+				logger -t turboacc "WARNING: failed to write hnat_setting (UDP keep-alive)"
 
 			logger -t turboacc "engine=mediatek_hnat eth=$fastpath_mh_eth_hnat v6=$fastpath_mh_eth_hnat_v6 " \
 				"bind_rate=$fastpath_mh_eth_hnat_bind_rate l2br=$fastpath_mh_eth_hnat_l2br " \

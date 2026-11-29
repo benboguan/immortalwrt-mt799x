@@ -123,7 +123,12 @@ function getConfigState(features) {
 		fastpath_mh_dpi_using: boolValue(uci.get('turboacc', 'config', 'fastpath_mh_dpi_using')),
 		fastpath_mh_l4s: boolValue(uci.get('turboacc', 'config', 'fastpath_mh_l4s')),
 		fastpath_mh_xlat: boolValue(uci.get('turboacc', 'config', 'fastpath_mh_xlat')),
-		fastpath_mh_eth_hnat_bind_rate: trimValue(uci.get('turboacc', 'config', 'fastpath_mh_eth_hnat_bind_rate')) || '30',
+		fastpath_mh_eth_hnat_bind_rate: trimValue(uci.get('turboacc', 'config', 'fastpath_mh_eth_hnat_bind_rate')) || '10',
+		fastpath_mh_eth_hnat_bind_life_tcp: trimValue(uci.get('turboacc', 'config', 'fastpath_mh_eth_hnat_bind_life_tcp')) || '7',
+		fastpath_mh_eth_hnat_bind_life_fin: trimValue(uci.get('turboacc', 'config', 'fastpath_mh_eth_hnat_bind_life_fin')) || '1',
+		fastpath_mh_eth_hnat_bind_life_udp: trimValue(uci.get('turboacc', 'config', 'fastpath_mh_eth_hnat_bind_life_udp')) || '12',
+		fastpath_mh_eth_hnat_ka_tcp: trimValue(uci.get('turboacc', 'config', 'fastpath_mh_eth_hnat_ka_tcp')) || '1',
+		fastpath_mh_eth_hnat_ka_udp: trimValue(uci.get('turboacc', 'config', 'fastpath_mh_eth_hnat_ka_udp')) || '1',
 		fastpath_mh_dpi_limit: trimValue(uci.get('turboacc', 'config', 'fastpath_mh_dpi_limit')) || '45000',
 		fastpath_ppe_gmac_cpu_port: trimValue(uci.get('turboacc', 'config', 'fastpath_ppe_gmac_cpu_port')) || '0',
 		fastpath_mh_eth_hnat_l2br: trimValue(uci.get('turboacc', 'config', 'fastpath_mh_eth_hnat_l2br')) || '0',
@@ -1235,10 +1240,46 @@ function buildForm(features, config) {
 		o.depends({ fastpath: 'mediatek_hnat', fastpath_mh_eth_hnat: '1' });
 
 		o = s.taboption('hnat', form.Value, 'fastpath_mh_eth_hnat_bind_rate', _('HNAT bind rate threshold (pps)'),
-			_('Default 30.'));
+			_('Packets per second a single flow must reach before PPE promotes its entry to BIND. 0/1 = bind on the very first hit (recommended for home use); 30 (MTK default) means a flow needs a steady 30 pps, which ordinary browsing / IM / DNS traffic never reaches, so almost nothing gets bound.'));
 		o.optional = true;
 		o.datatype = 'range(0,65535)';
-		o.placeholder = '30';
+		o.placeholder = '10';
+		o.default = '10';
+		o.depends({ fastpath: 'mediatek_hnat', fastpath_mh_eth_hnat: '1' });
+
+		o = s.taboption('hnat', form.Value, 'fastpath_mh_eth_hnat_bind_life_tcp', _('BIND TCP lifetime (s)'),
+			_('Aging time of a bound TCP entry, hnat_setting type 2, MTK default 7s. Too small causes frequent re-bind on long connections; too large keeps dead entries occupying the FOE table.'));
+		o.optional = true;
+		o.datatype = 'range(1,65535)';
+		o.placeholder = '7';
+		o.depends({ fastpath: 'mediatek_hnat', fastpath_mh_eth_hnat: '1' });
+
+		o = s.taboption('hnat', form.Value, 'fastpath_mh_eth_hnat_bind_life_fin', _('BIND FIN lifetime (s)'),
+			_('Aging time of a TCP FIN entry, hnat_setting type 3, MTK default 1s.'));
+		o.optional = true;
+		o.datatype = 'range(1,65535)';
+		o.placeholder = '1';
+		o.depends({ fastpath: 'mediatek_hnat', fastpath_mh_eth_hnat: '1' });
+
+		o = s.taboption('hnat', form.Value, 'fastpath_mh_eth_hnat_bind_life_udp', _('BIND UDP lifetime (s)'),
+			_('Aging time of a bound UDP entry, hnat_setting type 4, MTK default 12s. UDP entries (QUIC / game / DNS) are the first to be evicted under load.'));
+		o.optional = true;
+		o.datatype = 'range(1,65535)';
+		o.placeholder = '12';
+		o.depends({ fastpath: 'mediatek_hnat', fastpath_mh_eth_hnat: '1' });
+
+		o = s.taboption('hnat', form.Value, 'fastpath_mh_eth_hnat_ka_tcp', _('BIND TCP keep-alive interval (s)'),
+			_('Keep-alive refresh interval of bound TCP entries, hnat_setting type 5, MTK default 1s.'));
+		o.optional = true;
+		o.datatype = 'range(0,255)';
+		o.placeholder = '1';
+		o.depends({ fastpath: 'mediatek_hnat', fastpath_mh_eth_hnat: '1' });
+
+		o = s.taboption('hnat', form.Value, 'fastpath_mh_eth_hnat_ka_udp', _('BIND UDP keep-alive interval (s)'),
+			_('Keep-alive refresh interval of bound UDP entries, hnat_setting type 6, MTK default 1s.'));
+		o.optional = true;
+		o.datatype = 'range(0,255)';
+		o.placeholder = '1';
 		o.depends({ fastpath: 'mediatek_hnat', fastpath_mh_eth_hnat: '1' });
 
 		o = s.taboption('hnat', form.Flag, 'fastpath_mh_update_nfct', _('Enable HNAT (nf_conntrack) counter update'),
