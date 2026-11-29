@@ -1,0 +1,128 @@
+--- a/mt_wifi/os/linux/cfg80211/cfg80211drv.c
++++ b/mt_wifi/os/linux/cfg80211/cfg80211drv.c
+@@ -41,21 +41,62 @@ static void cfg80211_drv_get_band_info
+ 	struct mt_cfg80211_band *band_info)
+ {
+ 	struct _RTMP_CHIP_CAP *cap = hc_get_chip_cap(mac_ad->hdev_ctrl);
++	UCHAR rf_band_cap = HcGetRadioRfIC(mac_ad);
++	USHORT radio_mode;
++	BOOLEAN mode_ready = FALSE;
+ 
+ 	if (band_info) {
+-		if (WMODE_CAP_6G(wdev->PhyMode))
++		if (WMODE_CAP_6G(wdev->PhyMode)) {
+ 			band_info->phy_mode = MTK_PHY_MODE_6G;
+-		else if (WMODE_CAP_2G(wdev->PhyMode))
++			mode_ready = TRUE;
++		} else if (WMODE_CAP_2G(wdev->PhyMode)) {
+ 			band_info->phy_mode = MTK_PHY_MODE_2G;
+-		else if (WMODE_CAP_5G(wdev->PhyMode))
++			mode_ready = TRUE;
++		} else if (WMODE_CAP_5G(wdev->PhyMode)) {
+ 			band_info->phy_mode = MTK_PHY_MODE_5G;
++			mode_ready = TRUE;
++		}
++
++		if (!mode_ready) {
++			radio_mode = HcGetRadioPhyMode(mac_ad);
++			if (WMODE_CAP_6G(radio_mode)) {
++				band_info->phy_mode = MTK_PHY_MODE_6G;
++				mode_ready = TRUE;
++			} else if (WMODE_CAP_2G(radio_mode)) {
++				band_info->phy_mode = MTK_PHY_MODE_2G;
++				mode_ready = TRUE;
++			} else if (WMODE_CAP_5G(radio_mode)) {
++				band_info->phy_mode = MTK_PHY_MODE_5G;
++				mode_ready = TRUE;
++			}
++		}
++
++		if (!mode_ready && rf_band_cap) {
++			if (rf_band_cap & RFIC_24GHZ)
++				band_info->phy_mode = MTK_PHY_MODE_2G;
++			else if (rf_band_cap & RFIC_5GHZ)
++				band_info->phy_mode = MTK_PHY_MODE_5G;
++			else if (rf_band_cap & RFIC_6GHZ)
++				band_info->phy_mode = MTK_PHY_MODE_6G;
++		}
++
+ 		CFG80211_BANDINFO_FILL(mac_ad, wdev, band_info);
+-		if (IS_PHY_CAPS(cap->phy_caps, fPHY_CAP_24G))
+-			band_info->phy_caps |= MTK_PHY_CAP_RFIC_24GHZ;
+-		if (IS_PHY_CAPS(cap->phy_caps, fPHY_CAP_5G))
+-			band_info->phy_caps |= MTK_PHY_CAP_RFIC_5GHZ;
+-		if (IS_PHY_CAPS(cap->phy_caps, fPHY_CAP_6G))
+-			band_info->phy_caps |= MTK_PHY_CAP_RFIC_6GHZ;
++
++		if (rf_band_cap) {
++			if (rf_band_cap & RFIC_24GHZ)
++				band_info->phy_caps |= MTK_PHY_CAP_RFIC_24GHZ;
++			if (rf_band_cap & RFIC_5GHZ)
++				band_info->phy_caps |= MTK_PHY_CAP_RFIC_5GHZ;
++			if (rf_band_cap & RFIC_6GHZ)
++				band_info->phy_caps |= MTK_PHY_CAP_RFIC_6GHZ;
++		} else {
++			if (IS_PHY_CAPS(cap->phy_caps, fPHY_CAP_24G))
++				band_info->phy_caps |= MTK_PHY_CAP_RFIC_24GHZ;
++			if (IS_PHY_CAPS(cap->phy_caps, fPHY_CAP_5G))
++				band_info->phy_caps |= MTK_PHY_CAP_RFIC_5GHZ;
++			if (IS_PHY_CAPS(cap->phy_caps, fPHY_CAP_6G))
++				band_info->phy_caps |= MTK_PHY_CAP_RFIC_6GHZ;
++		}
+ 		if (IS_PHY_CAPS(cap->phy_caps, fPHY_CAP_HT))
+ 			band_info->phy_caps |= MTK_PHY_CAP_HT;
+ 		if (IS_PHY_CAPS(cap->phy_caps, fPHY_CAP_VHT))
+@@ -254,24 +295,41 @@ INT CFG80211DRV_IoctlHandle(
+ 	case CMD_RTPRIV_IOCTL_80211_BANDINFO_GET: {
+ 		struct mt_cfg80211_band *pBandInfo = (struct mt_cfg80211_band *)pData;
+ 		struct _RTMP_CHIP_CAP *cap = hc_get_chip_cap(pAd->hdev_ctrl);
++		UCHAR rf_band_cap = HcGetRadioRfIC(pAd);
+ 
+ 		CFG80211_BANDINFO_FILL(pAd, wdev, pBandInfo);
+ 
+-		if (IS_PHY_CAPS(cap->phy_caps, fPHY_CAP_24G))
+-			pBandInfo->RFICType |= RFIC_24GHZ;
++		if (rf_band_cap) {
++			if (rf_band_cap & RFIC_24GHZ) {
++				pBandInfo->RFICType |= RFIC_24GHZ;
++				pBandInfo->phy_caps |= MTK_PHY_CAP_RFIC_24GHZ;
++			}
+ 
+-		if (IS_PHY_CAPS(cap->phy_caps, fPHY_CAP_5G))
+-			pBandInfo->RFICType |= RFIC_5GHZ;
++			if (rf_band_cap & RFIC_5GHZ) {
++				pBandInfo->RFICType |= RFIC_5GHZ;
++				pBandInfo->phy_caps |= MTK_PHY_CAP_RFIC_5GHZ;
++			}
+ 
+-		if (IS_PHY_CAPS(cap->phy_caps, fPHY_CAP_6G))
+-			pBandInfo->RFICType |= RFIC_6GHZ;
++			if (rf_band_cap & RFIC_6GHZ) {
++				pBandInfo->RFICType |= RFIC_6GHZ;
++				pBandInfo->phy_caps |= MTK_PHY_CAP_RFIC_6GHZ;
++			}
++		} else {
++			if (IS_PHY_CAPS(cap->phy_caps, fPHY_CAP_24G)) {
++				pBandInfo->RFICType |= RFIC_24GHZ;
++				pBandInfo->phy_caps |= MTK_PHY_CAP_RFIC_24GHZ;
++			}
++
++			if (IS_PHY_CAPS(cap->phy_caps, fPHY_CAP_5G)) {
++				pBandInfo->RFICType |= RFIC_5GHZ;
++				pBandInfo->phy_caps |= MTK_PHY_CAP_RFIC_5GHZ;
++			}
+ 
+-		if (IS_PHY_CAPS(cap->phy_caps, fPHY_CAP_24G))
+-			pBandInfo->phy_caps |= MTK_PHY_CAP_RFIC_24GHZ;
+-		if (IS_PHY_CAPS(cap->phy_caps, fPHY_CAP_5G))
+-			pBandInfo->phy_caps |= MTK_PHY_CAP_RFIC_5GHZ;
+-		if (IS_PHY_CAPS(cap->phy_caps, fPHY_CAP_6G))
+-			pBandInfo->phy_caps |= MTK_PHY_CAP_RFIC_6GHZ;
++			if (IS_PHY_CAPS(cap->phy_caps, fPHY_CAP_6G)) {
++				pBandInfo->RFICType |= RFIC_6GHZ;
++				pBandInfo->phy_caps |= MTK_PHY_CAP_RFIC_6GHZ;
++			}
++		}
+ 		if (IS_PHY_CAPS(cap->phy_caps, fPHY_CAP_HT))
+ 			pBandInfo->phy_caps |= MTK_PHY_CAP_HT;
+ 		if (IS_PHY_CAPS(cap->phy_caps, fPHY_CAP_VHT))
