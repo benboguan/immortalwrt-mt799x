@@ -1,0 +1,50 @@
+Index: hostapd/src/ap/hostapd.c
+===================================================================
+--- hostapd.orig/src/ap/hostapd.c
++++ hostapd/src/ap/hostapd.c
+@@ -485,6 +485,19 @@ static int hostapd_broadcast_wep_set(struct hostapd_data *hapd)
+ 
+ void hostapd_free_hapd_data(struct hostapd_data *hapd)
+ {
++	/*
++	 * MTK MLO: a BSS that is a link of an MLD group must not have its
++	 * netdev removed here.  The closed source driver owns the link
++	 * resource (hwifi_mld_add_link / HcAcquireMldLinkRsc) and drops it
++	 * only when the AP is stopped, which happens after this point.
++	 * Issuing NL80211_CMD_DEL_INTERFACE now blocks in
++	 * unregister_netdevice ("unregister_netdevice: waiting for <ifname>
++	 * to become free. Usage count = 2"), hostapd ends up in D state and
++	 * wpad stop/restart can never complete.  Keep the netdev; the next
++	 * start re-adopts it via existing_netdev / use_driver_iface_addr.
++	 */
++	bool keep_mld_netdev = false;
++
+ 	os_free(hapd->probereq_cb);
+ 	hapd->probereq_cb = NULL;
+ 	hapd->num_probereq_cb = 0;
+@@ -509,6 +522,7 @@ void hostapd_free_hapd_data(struct hostapd_data *hapd)
+ 	accounting_deinit(hapd);
+ 	hostapd_deinit_wpa(hapd);
+ #ifdef CONFIG_MTK_IEEE80211BE
++	keep_mld_netdev = hapd->ml_group != NULL;
+ 	ml_group_deinit(hapd);
+ #endif
+ 	vlan_deinit(hapd);
+@@ -530,7 +544,16 @@ void hostapd_free_hapd_data(struct hostapd_data *hapd)
+ 
+ 	authsrv_deinit(hapd);
+ 
+-	if (hapd->interface_added) {
++	if (keep_mld_netdev) {
++		/*
++		 * MLD link: stop the AP but keep the netdev.  Deleting it here
++		 * is what wedges the driver, see the comment at the top of this
++		 * function; the driver and wapp still own the interface and the
++		 * next hostapd start takes it over again.
++		 */
++		hostapd_drv_stop_ap(hapd);
++		hapd->interface_added = 0;
++	} else if (hapd->interface_added) {
+ 		hapd->interface_added = 0;
+ 		if (hostapd_if_remove(hapd, WPA_IF_AP_BSS, hapd->conf->iface)) {
+ 			wpa_printf(MSG_WARNING,
