@@ -477,7 +477,6 @@ RROSupport=1
 ApcliMloDisable=1
 BSSColorValue=255
 MldGroup=0
-MldAddr=
 MacAddress=
 MacAddress_Default=
 ApCliPMFMFPR=0

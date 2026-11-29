@@ -11,6 +11,7 @@ INDEX0_main_ifname=ra0;rai0
 INDEX0_ext_ifname=ra;rai
 INDEX0_wds_ifname=wds;wdsi
 INDEX0_apcli_ifname=apcli;apclii
+INDEX0_monitor_ifname=mon;moni
 INDEX0_mesh_ifname=mesh;meshi
 INDEX0_nvram_zone=dev00;dev01
 INDEX0_single_sku_path=/etc/wireless/mediatek/mt7992-sku.dat

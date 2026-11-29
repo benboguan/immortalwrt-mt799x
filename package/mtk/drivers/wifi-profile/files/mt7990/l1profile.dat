@@ -11,6 +11,7 @@ INDEX0_main_ifname=ra0;rai0;rax0
 INDEX0_ext_ifname=ra;rai;rax
 INDEX0_wds_ifname=wds;wdsi;wdsx
 INDEX0_apcli_ifname=apcli;apclii;apclix
+INDEX0_monitor_ifname=mon;moni;monx
 INDEX0_mesh_ifname=mesh;meshi;meshx
 INDEX0_nvram_zone=dev00;dev01;dev02
 INDEX0_single_sku_path=/etc/wireless/mediatek/mt7990-sku.dat

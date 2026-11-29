@@ -1,0 +1,45 @@
+--- a/mt_wifi/mk/config/config_ap.mk
++++ b/mt_wifi/mk/config/config_ap.mk
+@@ -144,7 +144,7 @@
+ #Client support WDS function
+ CONFIG_CLIENT_WDS_SUPPORT=n
+ 
+-#ifdef CONFIG_SNIFFER_RADIOTAP_SUPPOR
++#ifdef CONFIG_SNIFFER_RADIOTAP_SUPPORT
+ CONFIG_SNIFFER_RADIOTAP_SUPPORT=n
+ #endif
+ 
+@@ -303,6 +303,10 @@
+ WFLAGS += -DAIR_MONITOR
+ endif
+ #endif /* AIR_MONITOR */
++
++ifeq ($(CONFIG_ACTION_MONITOR_SUPPORT),y)
++WFLAGS += -DACTION_MONITOR_SUPPORT
++endif
+ 
+ ifeq ($(CONFIG_GREENAP_SUPPORT),y)
+ WFLAGS += -DGREENAP_SUPPORT
+--- a/mt_wifi/os/linux/rt_profile.c
++++ b/mt_wifi/os/linux/rt_profile.c
+@@ -450,6 +450,9 @@ static struct l1profile_attribute_t
+ 	{ {"wds_ifname"},      INT_WDS,     l1set_ifname},
+ #endif	/* WDS_SUPPORT */
+ 	{ {"apcli_ifname"},    INT_APCLI,   l1set_ifname},
++#ifdef ACTION_MONITOR_SUPPORT
++	{ {"monitor_ifname"},  INT_ACT_MONITOR, l1set_ifname},
++#endif
+ 	{ {"single_sku_path"}, 0,           l1set_single_sku_path},
+ 	{ {"bf_sku_path"},     0,           l1set_bf_sku_path},
+ };
+--- a/mt_wifi/include/rtmp_def.h
++++ b/mt_wifi/include/rtmp_def.h
+@@ -2064,7 +2064,7 @@ static struct l1profile_attribute_t
+ #define INT_P2P				0x0600
+ #define INT_MONITOR			0x0700
+ #define INT_MSTA			0x0800
+-#define INT_AP_VLAN			0x0900
++#define INT_AP_VLAN			0x0500
+ #ifdef ACTION_MONITOR_SUPPORT
+ #define INT_ACT_MONITOR			0x0900
+ #endif

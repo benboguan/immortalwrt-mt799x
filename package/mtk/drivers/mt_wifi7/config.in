@@ -1230,6 +1230,11 @@ config MTK_WIFI7_EVENT_NOTIFIER_SUPPORT
 	depends on MTK_WIFI7_MT_AP_SUPPORT
 	default n
 
+config MTK_WIFI7_ACTION_MONITOR_SUPPORT
+        bool "Action Monitor"
+        depends on MTK_WIFI7_MT_AP_SUPPORT
+        default n
+
 config MTK_WIFI7_AIR_MONITOR
         bool "Air Monitor"
         depends on MTK_WIFI7_MT_AP_SUPPORT
