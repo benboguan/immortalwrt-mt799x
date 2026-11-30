@@ -1,0 +1,1138 @@
+diff --git a/mt_wifi/ap/ap_data.c b/mt_wifi/ap/ap_data.c
+index 45b460d..71ada09 100644
+--- a/mt_wifi/ap/ap_data.c
++++ b/mt_wifi/ap/ap_data.c
+@@ -430,6 +430,10 @@ INT ap_fp_tx_pkt_allowed(RTMP_ADAPTER *pAd, struct wifi_dev *wdev, PNDIS_PACKET
+ 			}
+ 		}
+ #endif /* CLIENT_WDS */
++#ifdef HOSTAPD_WDS
++		if (entry == NULL && wcid == WCID_INVALID)
++			wcid = RTMP_GET_PACKET_WCID(pkt);
++#endif
+ 
+ 	}
+ 	if (!IS_WCID_VALID(pAd, wcid))
+@@ -3995,6 +3999,8 @@ INT ap_rx_pkt_allowed(RTMP_ADAPTER *pAd, struct wifi_dev *wdev, struct _RX_BLK *
+ 				{
+ #if defined(MBSS_AS_WDS_AP_SUPPORT) || defined(APCLI_AS_WDS_STA_SUPPORT)
+ 					if (!(pEntry->wdev && pEntry->wdev->wds_enable))
++#elif defined(HOSTAPD_WDS)
++					if (pFmeCtrl->SubType != SUBTYPE_DATA_NULL && !pEntry->support_hostapd_wds)
+ #endif
+ 						pEntry = NULL;
+ 				}
+@@ -4087,6 +4093,21 @@ INT ap_rx_pkt_allowed(RTMP_ADAPTER *pAd, struct wifi_dev *wdev, struct _RX_BLK *
+ 	}
+ 
+ #endif /* defined(WDS_SUPPORT) || defined(CLIENT_WDS) */
++#ifdef HOSTAPD_WDS
++	if (pFmeCtrl->SubType & SUBTYPE_DATA_NULL) {
++		if (pFmeCtrl->FrDs && pFmeCtrl->ToDs) {
++			if (IS_WCID_VALID(pAd, pEntry->wcid) && pEntry->support_hostapd_wds == FALSE) {
++				MlmeEnqueueWithWdev(pAd, HOSTAPD_WDS_MACHINE, HOSTAPD_WDS_FORWARD_NULLDATA,
++					MAC_ADDR_LEN, pEntry->Addr, wdev->func_idx, wdev, FALSE, NULL);
++				MTWF_DBG(pAd, DBG_CAT_AP, CATAP_HOSTAPD_WDS, DBG_LVL_NOTICE,
++					"receive 4-ADDR null data frame from %02x:%02x:%02x:%02x:%02x:%02x, wcid(%d). wdev->if_dev[%s]\n",
++					PRINT_MAC(pEntry->Addr), pEntry->wcid, wdev->if_dev->name);
++				RELEASE_NDIS_PACKET(pAd, pRxBlk->pRxPacket, NDIS_STATUS_SUCCESS);
++				return TRUE;
++			}
++		}
++	}
++#endif
+ 
+ 	if (is_bcast_attack(pAd, pRxBlk) == TRUE) {
+ 		tr_cnt->rx_invalid_wcid_drop++;
+diff --git a/mt_wifi/chip/mcu/cmm_fw_uni_cmd.c b/mt_wifi/chip/mcu/cmm_fw_uni_cmd.c
+index 8606f66..bc440ac 100644
+--- a/mt_wifi/chip/mcu/cmm_fw_uni_cmd.c
++++ b/mt_wifi/chip/mcu/cmm_fw_uni_cmd.c
+@@ -4229,6 +4229,9 @@ static INT32 UniCmdStaRecHdrTrans(
+ #endif /* CONFIG_MAP_SUPPORT */
+ #if defined(MBSS_AS_WDS_AP_SUPPORT) || defined(APCLI_AS_WDS_STA_SUPPORT)
+ 			|| (pEntry->bEnable4Addr)
++#ifdef HOSTAPD_WDS
++			|| (pEntry->support_hostapd_wds)
++#endif
+ #endif
+ 
+ 		) {
+@@ -4245,6 +4248,9 @@ static INT32 UniCmdStaRecHdrTrans(
+ #endif
+ #ifdef CONFIG_MAP_SUPPORT
+ 				&& (!IS_MAP_ENABLE(pAd))
++#ifdef HOSTAPD_WDS
++				&& (!pEntry->support_hostapd_wds)
++#endif
+ #endif
+ 			) {
+ 				if (IS_ENTRY_CLIENT(pEntry))
+@@ -4271,6 +4277,9 @@ static INT32 UniCmdStaRecHdrTrans(
+ #endif /* CONFIG_MAP_SUPPORT */
+ #if defined(MBSS_AS_WDS_AP_SUPPORT) || defined(APCLI_AS_WDS_STA_SUPPORT)
+ 			|| (pEntry->bEnable4Addr)
++#ifdef HOSTAPD_WDS
++			|| (pEntry->support_hostapd_wds)
++#endif
+ #endif
+ 		) {
+ 			struct UNI_CMD_STAREC_HDR_TRANS_T *hdr_trans =
+@@ -4286,6 +4295,9 @@ static INT32 UniCmdStaRecHdrTrans(
+ #endif
+ #ifdef CONFIG_MAP_SUPPORT
+ 				&& (!IS_MAP_ENABLE(pAd))
++#ifdef HOSTAPD_WDS
++				&& (!pEntry->support_hostapd_wds)
++#endif
+ #endif
+ 			) {
+ 				if (IS_ENTRY_PEER_AP(pEntry))
+diff --git a/mt_wifi/common/cmm_data.c b/mt_wifi/common/cmm_data.c
+index dde38a8..fd0ca32 100644
+--- a/mt_wifi/common/cmm_data.c
++++ b/mt_wifi/common/cmm_data.c
+@@ -3154,6 +3154,10 @@ VOID indicate_802_3_pkt(RTMP_ADAPTER *pAd, struct _RX_BLK *pRxBlk, UCHAR wdev_id
+ 	struct tr_counter *tr_cnt = &pAd->tr_ctl.tr_cnt;
+ 	struct wifi_dev *wdev = wdev_search_by_idx(pAd, wdev_idx);
+ 	RTMP_ADAPTER *ad = pAd;
++#ifdef HOSTAPD_WDS
++	MAC_TABLE_ENTRY * peer_entry = NULL;
++	UINT16 Wcid;
++#endif
+ 
+ #if defined(CONFIG_AP_SUPPORT) && defined(MAC_REPEATER_SUPPORT)
+ 	PNDIS_PACKET pRxPacket = pRxBlk->pRxPacket;
+@@ -3258,6 +3262,14 @@ VOID indicate_802_3_pkt(RTMP_ADAPTER *pAd, struct _RX_BLK *pRxBlk, UCHAR wdev_id
+ #endif /* DOT11_EHT_BE */
+ #endif /* IGMP_SNOOP_SUPPORT */
+ 
++#ifdef HOSTAPD_WDS
++		Wcid = RTMP_GET_PACKET_WCID(pRxBlk->pRxPacket);
++		if (VALID_UCAST_ENTRY_WCID(pAd, Wcid))
++			peer_entry = entry_get(pAd, Wcid);
++
++		if (peer_entry && peer_entry->support_hostapd_wds && peer_entry->VLAN_netdev)
++			pOSPkt->dev = peer_entry->VLAN_netdev;
++#endif
+ 		announce_or_forward_802_3_pkt(ad, pRxBlk->pRxPacket, wdev, ad->OpMode);
+ 	}
+ }
+@@ -6813,8 +6825,14 @@ INT wdev_tx_pkts(NDIS_HANDLE dev_hnd, PPNDIS_PACKET pkt_list, UINT pkt_cnt, stru
+ 	BOOLEAN add_entry = TRUE;
+ #endif
+ 
++#ifdef HOSTAPD_WDS
++	void *net_dev = NULL;
++#endif
+ 	for (Index = 0; Index < pkt_cnt; Index++) {
+ 		pPacket = pkt_list[Index];
++#ifdef HOSTAPD_WDS
++		net_dev = mt_os_pkt_get_netdev(RTPKT_TO_OSPKT(pPacket));
++#endif
+ 		/* packet is from wifi, not from os, so do a4 send and send data*/
+ 		if (RTMP_GET_PACKET_WIFI_FORWARD(pPacket)) {
+ #ifdef A4_CONN
+@@ -6948,6 +6966,10 @@ INT wdev_tx_pkts(NDIS_HANDLE dev_hnd, PPNDIS_PACKET pkt_list, UINT pkt_cnt, stru
+ 			if (wdev->wdev_type == WDEV_TYPE_AP) {
+ 				if (MAC_ADDR_IS_GROUP(pSrcBufVA) && !is1905_LLDPMacAddr(pSrcBufVA))
+ 					a4_send_clone_pkt(pAd, wdev->func_idx, pPacket);
++#ifdef HOSTAPD_WDS
++				if (mt_os_pkt_get_wds_vlan_enable(RTPKT_TO_OSPKT(pPacket)))
++					send_wds_pkt(pAd, wdev, pPacket, net_dev);
++#endif
+ 			}
+ #ifdef DOT11_EHT_BE
+ 			else if ((wdev->wdev_type == WDEV_TYPE_STA) && (wdev->func_idx >= 0)) {
+diff --git a/mt_wifi/common/fsm/sta_mgmt_cntl.c b/mt_wifi/common/fsm/sta_mgmt_cntl.c
+index 1481bd5..ebc72f4 100644
+--- a/mt_wifi/common/fsm/sta_mgmt_cntl.c
++++ b/mt_wifi/common/fsm/sta_mgmt_cntl.c
+@@ -2337,6 +2337,14 @@ VOID LinkUp_Infra(RTMP_ADAPTER *pAd, struct wifi_dev *wdev, MAC_TABLE_ENTRY *pEn
+ 	}
+ #endif /* MWDS */
+ 
++#ifdef HOSTAPD_WDS
++	if (wdev->wdev_type == WDEV_TYPE_STA && wdev->hostapd_wds_enable) {
++		wds_trigger_4addr_conn(pAd, pStaCfg, pEntry);
++		MTWF_DBG(NULL, DBG_CAT_AP, CATAP_HOSTAPD_WDS, DBG_LVL_ERROR,
++			"Trigger 4addr conn for client side\n");
++	}
++#endif
++
+ #ifdef MT_MAC
+ #ifdef MAC_REPEATER_SUPPORT
+ 
+diff --git a/mt_wifi/common/mgmt/mgmt_entrytb.c b/mt_wifi/common/mgmt/mgmt_entrytb.c
+index b01629a..03d7f41 100644
+--- a/mt_wifi/common/mgmt/mgmt_entrytb.c
++++ b/mt_wifi/common/mgmt/mgmt_entrytb.c
+@@ -1176,6 +1176,9 @@ MAC_TABLE_ENTRY *MacTableInsertEntry(
+ #endif
+ #ifdef CONFIG_MAP_SUPPORT
+ 		pEntry->MAP_Enqueue_single = 0;
++#endif
++#ifdef HOSTAPD_WDS
++		pEntry->support_hostapd_wds = FALSE;
+ #endif
+ 		do {
+ #ifdef CONFIG_STA_SUPPORT
+@@ -2113,6 +2116,12 @@ uint8_t _MacTableDeleteEntry(struct _RTMP_ADAPTER *pAd, USHORT wcid, UCHAR *pAdd
+ 	}
+ #endif /* DOT11_N_SUPPORT */
+ 
++
++#ifdef HOSTAPD_WDS
++	pEntry->support_hostapd_wds = FALSE;
++	if (pEntry->VLAN_netdev)
++		pEntry->VLAN_netdev = NULL;
++#endif
+ 	return TRUE;
+ }
+ 
+diff --git a/mt_wifi/common/mlme.c b/mt_wifi/common/mlme.c
+index 9f03ddb..3d16cca 100644
+--- a/mt_wifi/common/mlme.c
++++ b/mt_wifi/common/mlme.c
+@@ -1349,6 +1349,11 @@ VOID MlmeHandler(RTMP_ADAPTER *pAd)
+ 										  Elem, pAd->Mlme.TxsMachine.CurrState);
+ 				break;
+ 
++#ifdef HOSTAPD_WDS
++			case HOSTAPD_WDS_MACHINE:
++				wds_forward_nulldata(pAd, Elem);
++				break;
++#endif
+ 			case WPA_STATE_MACHINE:
+ 				StateMachinePerformAction(pAd, &pAd->Mlme.WpaMachine, Elem, pAd->Mlme.WpaMachine.CurrState);
+ 				break;
+diff --git a/mt_wifi/common/rt_os_util.c b/mt_wifi/common/rt_os_util.c
+index b77f907..1fed646 100644
+--- a/mt_wifi/common/rt_os_util.c
++++ b/mt_wifi/common/rt_os_util.c
+@@ -463,7 +463,7 @@ void *os_net_dev_create(
+ 	unsigned char add_suffix = true;
+ 
+ 	/* find a available interface name, max 32 interfaces */
+-	if (devType == INT_MBSSID)
++	if (devType == INT_MBSSID || devType == INT_AP_VLAN)
+ 		add_suffix = false;
+ 
+ 	return mt_os_net_dev_create(
+diff --git a/mt_wifi/feature/hostapd_wds/hostapd_wds.c b/mt_wifi/feature/hostapd_wds/hostapd_wds.c
+new file mode 100644
+index 0000000..c424660
+--- /dev/null
++++ b/mt_wifi/feature/hostapd_wds/hostapd_wds.c
+@@ -0,0 +1,431 @@
++/*
++ * Copyright (c) [2020], MediaTek Inc. All rights reserved.
++ *
++ * This software/firmware and related documentation ("MediaTek Software") are
++ * protected under relevant copyright laws.
++ * The information contained herein is confidential and proprietary to
++ * MediaTek Inc. and/or its licensors.
++ * Except as otherwise provided in the applicable licensing terms with
++ * MediaTek Inc. and/or its licensors, any reproduction, modification, use or
++ * disclosure of MediaTek Software, and information contained herein, in whole
++ * or in part, shall be strictly prohibited.
++*/
++/*
++ ***************************************************************************
++ ***************************************************************************
++
++
++    Module Name:
++    hostapd_wds.c
++
++    Abstract:
++    This is HOSTAPD WDS feature used to process those 4-addr of connected APClient or STA.
++
++    Revision History:
++    Who          When          What
++    ---------    ----------    ----------------------------------------------
++ */
++#ifdef HOSTAPD_WDS
++#include "rt_config.h"
++
++#ifndef A4_CONN
++#error "HOSTAPD_WDS depends on A4_CONN (CONFIG_MAP_SUPPORT=y)"
++#endif
++
++
++static INT vlan_wds_virtual_if_open(PNET_DEV pDev)
++{
++	VOID *pAd;
++
++	pAd = mt_os_net_dev_get_priv(pDev);
++	MTWF_DBG(pAd, DBG_CAT_AP, CATAP_HOSTAPD_WDS, DBG_LVL_NOTICE, "%s: ===> %s\n",
++		RTMP_OS_NETDEV_GET_DEVNAME(pDev), __func__);
++	RTMP_OS_NETDEV_START_QUEUE(pDev);
++	return 0;
++}
++
++static INT vlan_wds_virtual_if_close(PNET_DEV pDev)
++{
++	VOID *pAd;
++
++	pAd = mt_os_net_dev_get_priv(pDev);
++	MTWF_DBG(pAd, DBG_CAT_AP, CATAP_HOSTAPD_WDS, DBG_LVL_NOTICE, " ===> %s\n",
++		RTMP_OS_NETDEV_GET_DEVNAME(pDev));
++
++	RTMP_OS_NETDEV_STOP_QUEUE(pDev);
++	return 0;
++}
++
++static INT rt28xx_wds_change_mac(struct net_device *dev, void *addr)
++{
++	VOID *pAd = NULL;
++	struct wifi_dev *wdev = NULL;
++	int ret;
++	CHAR addr_str[18];
++
++	if (!dev)
++		return -EINVAL;
++
++	GET_PAD_FROM_NET_DEV(pAd, dev);
++	if (!pAd)
++		return -EINVAL;
++
++	wdev = mt_os_net_dev_get_wdev(dev);
++	if (!wdev)
++		return -EINVAL;
++
++	ret = mt_os_net_dev_prepare_mac_change(dev, addr, addr_str);
++	if (ret)
++		return -EINVAL;
++
++	if (wdev->wdev_type == WDEV_TYPE_AP) {
++		ret = RT_CfgSetMacAddress(pAd, addr_str, wdev->func_idx, OPMODE_AP);
++		if (ret != TRUE) {
++			MTWF_DBG(NULL, DBG_CAT_INTF, CATINTF_CTRL, DBG_LVL_ERROR,
++				"RT_CfgSetMacAddress failed!\n");
++			return  -EADDRNOTAVAIL;
++		}
++
++	} else if (wdev->wdev_type == WDEV_TYPE_STA) {
++		ret = RT_CfgSetMacAddress(pAd, addr_str, wdev->func_idx, OPMODE_STA);
++		if (ret != TRUE) {
++			MTWF_DBG(NULL, DBG_CAT_INTF, CATINTF_CTRL, DBG_LVL_ERROR,
++				"RT_CfgSetMacAddress failed!\n");
++			return -EADDRNOTAVAIL;
++		}
++	}
++
++	mt_os_net_dev_commit_mac_change(dev, addr, wdev->if_addr, wdev->bssid);
++
++	return 0;
++
++}
++
++
++PNET_DEV wds_vlan_virtualIF_init(
++	IN PRTMP_ADAPTER pAd,
++	IN PCHAR preIfName,
++	IN UINT32 use_4addr,
++	OUT VOID	**ppWdev
++)
++{
++	PNET_DEV new_dev_p = NULL;
++	struct wifi_dev *wdev = NULL;
++	CFG80211_CB *p80211CB = pAd->pCfg80211_CB;
++	struct mt_os_net_dev_op_hook netDevHook;
++	struct wireless_dev *pWdev;
++
++	new_dev_p = os_net_dev_create(0, NULL, INT_AP_VLAN, 0,
++		sizeof(struct mt_net_dev_priv), preIfName, FALSE);
++
++	if (!new_dev_p) {
++		MTWF_DBG(pAd, DBG_CAT_AP, CATAP_HOSTAPD_WDS, DBG_LVL_ERROR,
++			"Allocate network device fail (CFG80211)...\n");
++		return NULL;
++	}
++
++	pAd->cfg80211_ctrl.isCfgInApMode = RT_CMD_80211_IFTYPE_AP;
++	wdev = CFG80211_GetWdevByVlandev(pAd, new_dev_p);
++	if (!wdev) {
++		RtmpOSNetDevFree(new_dev_p);
++		MTWF_DBG(pAd, DBG_CAT_AP, CATAP_HOSTAPD_WDS, DBG_LVL_ERROR,
++			"%s(): can't find a matched wdev for AP_VLAN net_dev!\n", __func__);
++		return NULL;
++	}
++
++	mt_os_net_dev_set_priv(new_dev_p, pAd);
++	mt_os_net_dev_set_wdev(new_dev_p, wdev);
++	/* init operation functions and flags */
++	NdisZeroMemory(&netDevHook, sizeof(netDevHook));
++	netDevHook.open = vlan_wds_virtual_if_open;	/* device opem hook point */
++	netDevHook.stop = vlan_wds_virtual_if_close;	/* device close hook point */
++	netDevHook.xmit = rt28xx_send_packets;	/* hard transmit hook point */
++	netDevHook.priv_flags = INT_AP_VLAN;
++	netDevHook.set_mac_addr = rt28xx_wds_change_mac;
++	netDevHook.needProtcted = TRUE;
++	NdisMoveMemory(&netDevHook.devAddr[0], &wdev->if_addr[0], MAC_ADDR_LEN);
++
++	pWdev = kzalloc(sizeof(*pWdev), GFP_KERNEL);
++	if (pWdev == NULL) {
++		RtmpOSNetDevFree(new_dev_p);
++		MTWF_DBG(pAd, DBG_CAT_AP, CATAP_HOSTAPD_WDS, DBG_LVL_ERROR,
++			"%s(): can't allocate pWdev!\n", __func__);
++		return NULL;
++	}
++
++	new_dev_p->ieee80211_ptr = pWdev;
++	pWdev->use_4addr = use_4addr;
++	pWdev->wiphy = p80211CB->pCfg80211_Wdev->wiphy;
++	SET_NETDEV_DEV(new_dev_p, wiphy_dev(pWdev->wiphy));
++	pWdev->netdev = new_dev_p;
++	pWdev->iftype = RT_CMD_80211_IFTYPE_AP_VLAN;
++
++	if (os_net_dev_attach(pAd, new_dev_p, &netDevHook) != NDIS_STATUS_SUCCESS) {
++		MTWF_DBG(pAd, DBG_CAT_CFG80211, CATAP_HOSTAPD_WDS, DBG_LVL_ERROR,
++			"os_net_dev_attach (%s) failed!!\n",
++			RTMP_OS_NETDEV_GET_DEVNAME(new_dev_p));
++		kfree(pWdev);
++		RtmpOSNetDevFree(new_dev_p);
++		return NULL;
++	}
++	(*ppWdev) = pWdev;
++	MTWF_DBG(pAd, DBG_CAT_AP, CATAP_HOSTAPD_WDS, DBG_LVL_NOTICE,
++			"WDS VLAN interface init Done! net_dev name : %s\n", new_dev_p->name);
++
++	return new_dev_p;
++}
++
++UINT32 wds_set_4addr(
++	IN PRTMP_ADAPTER pAd,
++	IN PMAC_TABLE_ENTRY pEntry
++)
++{
++	BOOLEAN Ret = FALSE;
++#ifdef DOT11_EHT_BE
++	UCHAR i = 0;
++	struct _MAC_TABLE_ENTRY *entry_ptr;
++	struct _RTMP_ADAPTER *ad = NULL;
++	struct mld_entry_t *mld_entry = NULL;
++#endif
++	MTWF_DBG(pAd, DBG_CAT_MLME, CATAP_HOSTAPD_WDS, DBG_LVL_NOTICE,
++		"(caller:%pS)\n", OS_TRACE);
++#ifdef DOT11_EHT_BE
++	if (pEntry->mlo.mlo_en) {
++		mt_rcu_read_lock();
++		mld_entry = rcu_dereference(pEntry->mld_entry);
++		if (mld_entry) {
++			do {
++				entry_ptr = mld_entry->link_entry[i++];
++				if (!entry_ptr)
++					continue;
++				ad = entry_ptr->pAd;
++				if (!ad)
++					continue;
++
++				Ret = wifi_sys_header_trans_update(ad, entry_ptr);
++				if (Ret != NDIS_STATUS_SUCCESS) {
++					MTWF_DBG(NULL, DBG_CAT_AP, CATAP_HOSTAPD_WDS, DBG_LVL_ERROR,
++						"header_trans_update fail, entry mac="MACSTR"\n", MAC2STR(entry_ptr->Addr));
++					mt_rcu_read_unlock();
++					return NDIS_STATUS_FAILURE;
++				}
++			} while (i < MLD_LINK_MAX);
++		}
++		mt_rcu_read_unlock();
++	} else
++#endif
++	{
++		Ret = wifi_sys_header_trans_update(pAd, pEntry);
++		if (Ret != NDIS_STATUS_SUCCESS) {
++			MTWF_DBG(pAd, DBG_CAT_AP, CATAP_HOSTAPD_WDS, DBG_LVL_ERROR,
++				"header_trans_update fail, entry mac="MACSTR"\n", MAC2STR(pEntry->Addr));
++			return NDIS_STATUS_FAILURE;
++		}
++	}
++	return NDIS_STATUS_SUCCESS;
++}
++
++void set_wds_status(PMAC_TABLE_ENTRY pEntry, BOOLEAN status)
++{
++#ifdef DOT11_EHT_BE
++	UCHAR i = 0;
++	struct _MAC_TABLE_ENTRY *entry_ptr;
++	struct mld_entry_t *mld_entry = NULL;
++#endif
++
++#ifdef DOT11_EHT_BE
++	if (pEntry->mlo.mlo_en) {
++		mt_rcu_read_lock();
++		mld_entry = rcu_dereference(pEntry->mld_entry);
++		if (mld_entry) {
++			do {
++				entry_ptr = mld_entry->link_entry[i++];
++				if (!entry_ptr)
++					continue;
++
++				entry_ptr->support_hostapd_wds = status;
++			} while (i < MLD_LINK_MAX);
++		}
++		mt_rcu_read_unlock();
++	} else
++#endif
++		pEntry->support_hostapd_wds = status;
++}
++
++void send_wds_pkt(
++	IN PRTMP_ADAPTER adapter,
++	struct wifi_dev *wdev,
++	IN PNDIS_PACKET pkt,
++	void *net_dev
++)
++{
++	UCHAR *pSrcBufVA = GET_OS_PKT_DATAPTR(pkt);
++	PMAC_TABLE_ENTRY pEntry = NULL;
++
++	pEntry = mt_os_net_dev_get_wds_sta(net_dev);
++	if (!pEntry)
++		return;
++
++	if (MAC_ADDR_IS_GROUP(pSrcBufVA)) {
++		PNDIS_PACKET pkt_clone = NULL;
++
++		pkt_clone = a4_clone_packet(adapter, net_dev, pkt);
++		if (pkt_clone) {
++			RTMP_SET_PACKET_SN_VLD(pkt_clone, 0);
++			RTMP_SET_PACKET_WCID(pkt_clone, pEntry->wcid);
++			RTMP_SET_PACKET_WDEV(pkt_clone, wdev->wdev_idx);
++			RTMP_SET_PACKET_MOREDATA(pkt_clone, FALSE);
++			RTMP_SET_PACKET_TXTYPE(pkt_clone, TX_UNKOWN_FRAME);
++			a4_hard_transmit(adapter, wdev, pkt_clone);
++		} else
++			MTWF_DBG(adapter, DBG_CAT_AP, CATAP_HOSTAPD_WDS, DBG_LVL_ERROR,
++				"Fail to alloc memory for pPacketClone\n");
++	} else
++		RTMP_SET_PACKET_WCID(pkt, pEntry->wcid);
++
++}
++
++VOID wds_forward_nulldata(IN PRTMP_ADAPTER pAd, IN MLME_QUEUE_ELEM * Elem)
++{
++	struct wifi_dev *wdev = NULL;
++	UCHAR Addr[MAC_ADDR_LEN];
++
++	if (!Elem || !Elem->wdev)
++		return;
++
++	wdev = Elem->wdev;
++	COPY_MAC_ADDR(Addr, Elem->Msg);
++	MTWF_DBG(pAd, DBG_CAT_AP, CATAP_HOSTAPD_WDS, DBG_LVL_NOTICE,
++				" null data frame from %02x:%02x:%02x:%02x:%02x:%02x, wdev->if_dev[%s]\n",
++				PRINT_MAC(Addr), wdev->if_dev->name);
++	if (!cfg80211_rx_unexpected_4addr_frame(wdev->if_dev,
++						Addr,
++#if (defined(CFG_CFG80211_VERSION) && (KERNEL_VERSION(6, 17, 0) <= CFG_CFG80211_VERSION)) || \
++	(!defined(CFG_CFG80211_VERSION) && (KERNEL_VERSION(6, 17, 0) <= LINUX_VERSION_CODE))
++						0,
++#endif
++						GFP_ATOMIC))
++		MTWF_DBG(NULL, DBG_CAT_AP, CATAP_HOSTAPD_WDS, DBG_LVL_ERROR,
++				"Forward 4addr null data fail\n");
++}
++
++static int wds_update_callback_after_tx_null(
++	void *arg,
++	struct txs_info_t *txs_info
++)
++{
++	int ret = 0;
++	struct wds_tx_null_arg_t *callback_arg = NULL;
++
++	if (!arg || !txs_info) {
++		ret = -EINVAL;
++		goto err1;
++	}
++
++	callback_arg = arg;
++
++	if (txs_info->txs_sts == TXS_STS_OK) {
++		STA_TR_ENTRY *tr_entry  = NULL;
++		PRTMP_ADAPTER pAd = callback_arg->pAd;
++		PSTA_ADMIN_CONFIG pApCliEntry = callback_arg->pApCliEntry;
++		PMAC_TABLE_ENTRY pEntry = callback_arg->pEntry;
++
++		if (!pAd || !pApCliEntry || !pEntry) {
++			ret = -1;
++			goto err1;
++		}
++
++		MTWF_DBG(NULL, DBG_CAT_AP, CATAP_HOSTAPD_WDS, DBG_LVL_NOTICE,
++			 "send 4-address null success!\n");
++
++		set_wds_status(pEntry, TRUE);
++		tr_entry = tr_entry_get(pAd, pEntry->wcid);
++		if (tr_entry && (tr_entry->PortSecured == WPA_802_1X_PORT_SECURED))
++			if (wds_set_4addr(pAd, pEntry) != NDIS_STATUS_SUCCESS)
++				set_wds_status(pEntry, FALSE);
++	} else if (txs_info->txs_sts == TXS_STS_NG) {
++		MTWF_DBG(NULL, DBG_CAT_AP, CATAP_HOSTAPD_WDS, DBG_LVL_ERROR,
++			 "TXS_STS_NG\n");
++		ret = -EINVAL;
++		goto err2;
++	} else if (txs_info->txs_sts == TXS_STS_TO) {
++		MTWF_DBG(NULL, DBG_CAT_AP, CATAP_HOSTAPD_WDS, DBG_LVL_ERROR,
++			 "TXS_STS_TO\n");
++		ret = -EINVAL;
++		goto err2;
++	}
++
++	return ret;
++
++err1:
++	MTWF_DBG(NULL, DBG_CAT_AP, CATAP_HOSTAPD_WDS, DBG_LVL_ERROR,
++		 "err=%d\n", ret);
++	return ret;
++err2:
++	MTWF_DBG(NULL, DBG_CAT_AP, CATAP_HOSTAPD_WDS, DBG_LVL_ERROR,
++		 "err=%d, txs_sts=%d\n", ret, txs_info->txs_sts);
++	return ret;
++}
++
++int wds_trigger_4addr_conn(
++	IN PRTMP_ADAPTER pAd,
++	IN PSTA_ADMIN_CONFIG pApCliEntry,
++	IN PMAC_TABLE_ENTRY pEntry
++)
++{
++	int ret = 0;
++	struct _HEADER_802_11_A4 *pNullFr;
++	UCHAR *pFrame;
++	NDIS_STATUS NState;
++	struct txs_callback_info_t *callback = NULL;
++	struct wds_tx_null_arg_t *callback_arg = NULL;
++
++	if (!pApCliEntry || !pEntry) {
++		ret = -1;
++		return ret;
++	}
++
++	NState = MlmeAllocateMemory(pAd, (UCHAR **)&pFrame);
++	pNullFr = (struct _HEADER_802_11_A4 *) pFrame;
++	if (NState == NDIS_STATUS_SUCCESS) {
++		UINT frm_len;
++
++		frm_len = sizeof(struct _HEADER_802_11_A4);
++		NdisZeroMemory(pNullFr, frm_len);
++		COPY_MAC_ADDR(pNullFr->Addr1, pEntry->Addr);
++		COPY_MAC_ADDR(pNullFr->Addr2, pEntry->wdev->if_addr);
++		COPY_MAC_ADDR(pNullFr->Addr3, pEntry->Addr);
++		COPY_MAC_ADDR(pNullFr->Addr4, pEntry->wdev->if_addr);
++		pNullFr->FC.ToDs = 1;
++		pNullFr->FC.FrDs = 1;
++		pNullFr->FC.Type = FC_TYPE_DATA;
++		pNullFr->FC.SubType = SUBTYPE_DATA_NULL;
++		pNullFr->Duration = RTMPCalcDuration(pAd, pEntry->CurrTxRate, frm_len);
++		if (TxsInitCallbackInfo(pAd,
++			&callback,
++			wds_update_callback_after_tx_null,
++			(VOID **)&callback_arg,
++			sizeof(struct wds_tx_null_arg_t))
++			== NDIS_STATUS_SUCCESS) {
++			callback_arg->pAd = pAd;
++			callback_arg->pEntry = pEntry;
++			callback_arg->pApCliEntry = pApCliEntry;
++		} else {
++			MlmeFreeMemory(pFrame);
++			ret = -1;
++			goto err;
++		}
++		MiniportMMRequest(pAd,
++			FORCE_USE_ALTX_FLAG | WMM_UP2AC_MAP[7], (PUCHAR)pNullFr, frm_len, callback);
++		MlmeFreeMemory(pFrame);
++	}
++	return ret;
++
++err:
++	MTWF_DBG(NULL, DBG_CAT_AP, CATAP_HOSTAPD_WDS, DBG_LVL_ERROR,
++		 "err=%d\n", ret);
++	return ret;
++}
++
++
++#endif
+diff --git a/mt_wifi/feature/hostapd_wds/rules.mk b/mt_wifi/feature/hostapd_wds/rules.mk
+new file mode 100644
+index 0000000..873c659
+--- /dev/null
++++ b/mt_wifi/feature/hostapd_wds/rules.mk
+@@ -0,0 +1,2 @@
++HOSTAPDWDS_PATH := $(PARENT_DIR)/feature/hostapd_wds
++obj_feature += $(HOSTAPDWDS_PATH)/hostapd_wds.o
+diff --git a/mt_wifi/include/a4_conn.h b/mt_wifi/include/a4_conn.h
+index e7af887..7434a91 100644
+--- a/mt_wifi/include/a4_conn.h
++++ b/mt_wifi/include/a4_conn.h
+@@ -133,6 +133,17 @@ BOOLEAN a4_apcli_peer_disable(
+ 	IN UCHAR type
+ );
+ #endif
++INT a4_hard_transmit(
++	IN PRTMP_ADAPTER adapter,
++	IN struct wifi_dev *wdev,
++	IN PNDIS_PACKET pkt
++);
++PNDIS_PACKET a4_clone_packet(
++	IN PRTMP_ADAPTER adapter,
++	IN PNET_DEV if_dev,
++	IN PNDIS_PACKET pkt
++);
++
+ 
+ INT Set_APProxy_Status_Show_Proc(
+ 	IN  PRTMP_ADAPTER adapter,
+diff --git a/mt_wifi/include/common/debug.h b/mt_wifi/include/common/debug.h
+index a86c3ec..3eec526 100644
+--- a/mt_wifi/include/common/debug.h
++++ b/mt_wifi/include/common/debug.h
+@@ -180,6 +180,7 @@
+ #define CATAP_APLP_CMM		0x00400000u
+ #define CATAP_APLP_TPO		0x00800000u
+ #define CATAP_APLP_1RPD	0x01000000u
++#define CATAP_HOSTAPD_WDS		0x02000000u
+ 
+ /* Sub-Category of  DBG_CAT_CLIENT */
+ #define CATCLIENT_ADHOC		0x00000002u
+diff --git a/mt_wifi/include/common/mgmt/mgmt_entrytb.h b/mt_wifi/include/common/mgmt/mgmt_entrytb.h
+index c1f2570..0812bf8 100644
+--- a/mt_wifi/include/common/mgmt/mgmt_entrytb.h
++++ b/mt_wifi/include/common/mgmt/mgmt_entrytb.h
+@@ -335,6 +335,10 @@ typedef struct _MAC_TABLE_ENTRY {
+ 	BOOLEAN bEnableMWDS;	/* Determine If do 3-address to 4-address */
+ 	struct MWDS_STRUCT MWDSInfo;
+ #endif /* MWDS */
++#ifdef HOSTAPD_WDS
++	BOOLEAN support_hostapd_wds;
++	struct net_device *VLAN_netdev;
++#endif
+ 
+ 	UCHAR Addr[MAC_ADDR_LEN];
+ #ifdef CONFIG_AP_SUPPORT
+diff --git a/mt_wifi/include/hostapd_wds.h b/mt_wifi/include/hostapd_wds.h
+new file mode 100644
+index 0000000..fd11dcc
+--- /dev/null
++++ b/mt_wifi/include/hostapd_wds.h
+@@ -0,0 +1,74 @@
++/*
++ * Copyright (c) [2020], MediaTek Inc. All rights reserved.
++ *
++ * This software/firmware and related documentation ("MediaTek Software") are
++ * protected under relevant copyright laws.
++ * The information contained herein is confidential and proprietary to
++ * MediaTek Inc. and/or its licensors.
++ * Except as otherwise provided in the applicable licensing terms with
++ * MediaTek Inc. and/or its licensors, any reproduction, modification, use or
++ * disclosure of MediaTek Software, and information contained herein, in whole
++ * or in part, shall be strictly prohibited.
++*/
++#ifndef __HOSTAPD_WDS_H__
++#define __HOSTAPD_WDS_H__
++/*
++ ***************************************************************************
++ ***************************************************************************
++
++
++    Module Name:
++	hostapd_wds.h
++
++    Abstract:
++    This is hostapd WDS feature used to process those 4-addr of connected APClient or STA.
++
++    Revision History:
++    Who          When          What
++    ---------    ----------    ----------------------------------------------
++ */
++#ifdef HOSTAPD_WDS
++#include "rtmp_def.h"
++#define HOSTAPD_WDS_FORWARD_NULLDATA				        0
++
++struct wds_tx_null_arg_t {
++	IN PRTMP_ADAPTER pAd;
++	IN PSTA_ADMIN_CONFIG pApCliEntry;
++	IN PMAC_TABLE_ENTRY pEntry;
++};
++
++PNET_DEV wds_vlan_virtualIF_init(
++	IN PRTMP_ADAPTER pAd,
++	IN PCHAR preIfName,
++	IN UINT32 use_4addr,
++	OUT VOID	**ppWdev
++);
++
++
++UINT32 wds_set_4addr(
++	IN PRTMP_ADAPTER pAd,
++	IN PMAC_TABLE_ENTRY pEntry
++);
++
++void set_wds_status(PMAC_TABLE_ENTRY pEntry, BOOLEAN status);
++
++void send_wds_pkt(
++	IN PRTMP_ADAPTER adapter,
++	struct wifi_dev *wdev,
++	IN PNDIS_PACKET pkt,
++	void *net_dev
++);
++
++void wds_forward_nulldata(
++	IN PRTMP_ADAPTER pAd,
++	IN MLME_QUEUE_ELEM * Elem
++);
++
++int wds_trigger_4addr_conn(
++	IN PRTMP_ADAPTER pAd,
++	IN PSTA_ADMIN_CONFIG pApCliEntry,
++	IN PMAC_TABLE_ENTRY pEntry);
++
++
++#endif /* HOSTAPD_WDS */
++#endif /* __HOSTAPD_WDS_H__*/
+diff --git a/mt_wifi/include/os/cfg80211/cfg80211extr.h b/mt_wifi/include/os/cfg80211/cfg80211extr.h
+index 6de58a9..e6de403 100644
+--- a/mt_wifi/include/os/cfg80211/cfg80211extr.h
++++ b/mt_wifi/include/os/cfg80211/cfg80211extr.h
+@@ -518,12 +518,14 @@ struct vlan_gtk_info {
+ 	struct list_head list;
+ };
+ 
+-struct wifi_dev *CFG80211_GetWdevByVlandev(PRTMP_ADAPTER pAd, PNET_DEV net_dev);
+ BOOLEAN CFG80211_MatchVlandev(struct wifi_dev *wdev, PNET_DEV net_dev);
+ struct vlan_gtk_info *CFG80211_GetVlanInfoByVlandev(struct wifi_dev *wdev, PNET_DEV net_dev);
+ struct vlan_gtk_info *CFG80211_GetVlanInfoByVlanid(struct wifi_dev *wdev, UINT16 vlan_id);
+ INT16 CFG80211_IsVlanPkt(PNDIS_PACKET pkt);
+ #endif /* CONFIG_VLAN_GTK_SUPPORT */
++#if defined(CONFIG_VLAN_GTK_SUPPORT) || defined(HOSTAPD_WDS)
++struct wifi_dev *CFG80211_GetWdevByVlandev(PRTMP_ADAPTER pAd, PNET_DEV net_dev);
++#endif
+ 
+ void cfg80211_drv_send_acs_complete_event(
+ 	struct wifi_dev *wdev);
+diff --git a/mt_wifi/include/protocol/dot11_base.h b/mt_wifi/include/protocol/dot11_base.h
+index d7e90e8..437b8e3 100644
+--- a/mt_wifi/include/protocol/dot11_base.h
++++ b/mt_wifi/include/protocol/dot11_base.h
+@@ -148,6 +148,23 @@ typedef struct GNU_PACKED _HEADER_802_11 {
+ 	UCHAR		Octet[0];
+ } HEADER_802_11, *PHEADER_802_11;
+ 
++struct _HEADER_802_11_A4 {
++	FRAME_CONTROL   FC;
++	UINT16          Duration;
++	UCHAR           Addr1[6];
++	UCHAR           Addr2[6];
++	UCHAR		Addr3[6];
++#ifdef CFG_BIG_ENDIAN
++	UINT16		Sequence:12;
++	UINT16		Frag:4;
++#else
++	UINT16		Frag:4;
++	UINT16		Sequence:12;
++#endif /* !CFG_BIG_ENDIAN */
++	UCHAR		Addr4[6];
++	UCHAR		Octet[0];
++};
++
+ 
+ typedef struct GNU_PACKED _HEADER_PS_POLL {
+ 	FRAME_CONTROL FC;
+diff --git a/mt_wifi/include/rt_config.h b/mt_wifi/include/rt_config.h
+index d5a993f..6d14913 100644
+--- a/mt_wifi/include/rt_config.h
++++ b/mt_wifi/include/rt_config.h
+@@ -122,6 +122,10 @@
+ #include "ap_wds.h"
+ #endif /* WDS_SUPPORT */
+ 
++#ifdef HOSTAPD_WDS
++#include "hostapd_wds.h"
++#endif
++
+ #ifdef APCLI_SUPPORT
+ #include "ap_apcli.h"
+ #include "sta.h"
+diff --git a/mt_wifi/include/rtmp.h b/mt_wifi/include/rtmp.h
+index 93b59a9..a8412a5 100644
+--- a/mt_wifi/include/rtmp.h
++++ b/mt_wifi/include/rtmp.h
+@@ -2962,6 +2962,10 @@ struct wifi_dev {
+ 	UCHAR TimBitmaps[9];
+ #endif
+ 	struct ch_usage ch_usage_info;
++
++#ifdef HOSTAPD_WDS
++	BOOLEAN hostapd_wds_enable;
++#endif
+ };
+ 
+ struct greenap_ctrl {
+diff --git a/mt_wifi/include/rtmp_def.h b/mt_wifi/include/rtmp_def.h
+index 16d8fd0..67d2b63 100644
+--- a/mt_wifi/include/rtmp_def.h
++++ b/mt_wifi/include/rtmp_def.h
+@@ -1130,6 +1130,7 @@ struct frag_ie_info {
+ #define AIRONET_STATE_MACHINE           8
+ #define ACTION_STATE_MACHINE			9
+ #define TXS_STATE_MACHINE				10
++#define HOSTAPD_WDS_MACHINE			11
+ 
+ #define WSC_STATE_MACHINE            17
+ #define WSC_UPNP_STATE_MACHINE		    18
+diff --git a/mt_wifi/mk/config/config_ap.mk b/mt_wifi/mk/config/config_ap.mk
+index 2197ceb..e207904 100644
+--- a/mt_wifi/mk/config/config_ap.mk
++++ b/mt_wifi/mk/config/config_ap.mk
+@@ -247,6 +247,11 @@ endif
+ ifeq ($(CONFIG_WDS_STA_SUPPORT),y)
+ WFLAGS += -DAPCLI_AS_WDS_STA_SUPPORT
+ endif
++#ifdef HOSTAPD_WDS
++ifeq ($(CONFIG_HOSTAPD_WDS),y)
++WFLAGS += -DHOSTAPD_WDS
++endif
++#endif /* HOSTAPD_WDS*/
+ #ifdef ROAMING_ENHANCE_SUPPORT
+ ifeq ($(CONFIG_ROAMING_ENHANCE_SUPPORT),y)
+ WFLAGS += -DROAMING_ENHANCE_SUPPORT
+diff --git a/mt_wifi/mk/obj/feature.mk b/mt_wifi/mk/obj/feature.mk
+index 6b543f2..67cc354 100644
+--- a/mt_wifi/mk/obj/feature.mk
++++ b/mt_wifi/mk/obj/feature.mk
+@@ -26,3 +26,4 @@ include $(TOP_DIR)/feature/mlr/rules.mk
+ ifeq ($(CONFIG_TDMA_SUPPORT), y)
+ include $(TOP_DIR)/feature/tdma/rules.mk
+ endif
++include $(TOP_DIR)/feature/hostapd_wds/rules.mk
+diff --git a/mt_wifi/os/linux/cfg80211/cfg80211.c b/mt_wifi/os/linux/cfg80211/cfg80211.c
+index 1107c28..a1e5190 100644
+--- a/mt_wifi/os/linux/cfg80211/cfg80211.c
++++ b/mt_wifi/os/linux/cfg80211/cfg80211.c
+@@ -774,6 +774,9 @@ void cfg80211_drv_init(
+ #if defined(IWCOMMAND_CFG80211_SUPPORT) || defined(HOSTAPD_MBSS_SUPPORT)
+ 	mtk_dev_features |= MT_FEATURE_4ADDR_STATION;
+ #endif /* IWCOMMAND_CFG80211_SUPPORT */
++#ifdef HOSTAPD_WDS
++	mtk_dev_features |= MT_FEATURE_HOSTAPD_WDS;
++#endif
+ 
+ #ifdef WIFI_IAP_IW_SET_CHANNEL_FEATURE
+ 	mtk_cfg80211_features |= MT_CFG80211_FEATURE_AP_MODE_CHAN_WIDTH_CHANGE;
+diff --git a/mt_wifi/os/linux/cfg80211/cfg80211_ap.c b/mt_wifi/os/linux/cfg80211/cfg80211_ap.c
+index d6faa9e..ef06576 100644
+--- a/mt_wifi/os/linux/cfg80211/cfg80211_ap.c
++++ b/mt_wifi/os/linux/cfg80211/cfg80211_ap.c
+@@ -2505,6 +2505,13 @@ INT CFG80211_StaPortSecured(
+ #ifdef MWDS
+ 			MWDSAPPeerEnable(pAd, pEntry);
+ #endif
++#ifdef HOSTAPD_WDS
++			if (pEntry->support_hostapd_wds)
++				if (wds_set_4addr(pAd, pEntry) != NDIS_STATUS_SUCCESS) {
++					set_wds_status(pEntry, FALSE);
++					pEntry->VLAN_netdev = NULL;
++				}
++#endif
+ #ifdef WIFI_TWT_SUPPORT
+ 			twt_peer_join_btwt_id_0(pEntry->wdev, pEntry);
+ #endif /* WIFI_TWT_SUPPORT */
+diff --git a/mt_wifi/os/linux/cfg80211/cfg80211_apcli.c b/mt_wifi/os/linux/cfg80211/cfg80211_apcli.c
+index add41a3..32ca261 100644
+--- a/mt_wifi/os/linux/cfg80211/cfg80211_apcli.c
++++ b/mt_wifi/os/linux/cfg80211/cfg80211_apcli.c
+@@ -599,6 +599,16 @@ VOID CFG80211DRV_ApClientKeyAdd(VOID *pAdOrg, VOID *pData)
+ 	if (tr_entry->PortSecured == WPA_802_1X_PORT_SECURED)
+ 		MWDSAPCliPeerEnable(pAd, pApCliEntry, pMacEntry);
+ #endif
++#ifdef HOSTAPD_WDS
++	/* 4addr header translation only belongs to the AP-side hostapd WDS peer;
++	 * an APCLI (STA) peer has no WDS/VLAN context, and an unconditional call
++	 * makes the MCU dereference a NULL pointer on the 4addr peer
++	 * (WFSYS EXCEPTION eva=0x1C mcause=0x5). */
++	if (tr_entry->PortSecured == WPA_802_1X_PORT_SECURED &&
++	    pMacEntry->support_hostapd_wds)
++		if (wds_set_4addr(pAd, pMacEntry) != NDIS_STATUS_SUCCESS)
++			set_wds_status(pMacEntry, FALSE);
++#endif
+ #ifdef CONFIG_STA_SUPPORT
+ #if defined(CONFIG_MAP_SUPPORT) && defined(WAPP_SUPPORT)
+ 	pApCliEntry = &pAd->StaCfg[tr_entry->func_tb_idx];
+diff --git a/mt_wifi/os/linux/cfg80211/cfg80211_inf.c b/mt_wifi/os/linux/cfg80211/cfg80211_inf.c
+index dcd1103..53a4df1 100644
+--- a/mt_wifi/os/linux/cfg80211/cfg80211_inf.c
++++ b/mt_wifi/os/linux/cfg80211/cfg80211_inf.c
+@@ -294,6 +294,15 @@ int CFG80211DRV_OpsVifDel(
+ 		pAd->CfgSTAIfUseCnt--;
+ 		OS_SPIN_UNLOCK_IRQRESTORE(&pAd->CfgIfUseCntLock, &flags);
+ 	}
++#ifdef HOSTAPD_WDS
++	else if (DevType == RT_CMD_80211_IFTYPE_AP_VLAN &&
++		(dev_p && dev_p->ieee80211_ptr && dev_p->ieee80211_ptr->use_4addr)) {
++		RTMP_CFG80211_RemoveVifEntry(pAd, dev_p);
++		RtmpOSNetDevDetach(dev_p);
++		kfree(dev_p->ieee80211_ptr);
++		dev_p->ieee80211_ptr = NULL;
++	}
++#endif
+ #ifdef CONFIG_VLAN_GTK_SUPPORT
+ 	else if (DevType == RT_CMD_80211_IFTYPE_AP_VLAN) {
+ 		if (dev_p) {
+@@ -468,8 +477,19 @@ BOOLEAN RTMP_CFG80211_VirtualIF_Init(
+ 			RTMP_CFG80211_AddVifEntry(pAd, new_dev_p, DevType);
+ 			retval = TRUE;
+ 		break;
+-#ifdef CONFIG_VLAN_GTK_SUPPORT
++#if defined(CONFIG_VLAN_GTK_SUPPORT) || defined(HOSTAPD_WDS)
+ 	case RT_CMD_80211_IFTYPE_AP_VLAN:
++#ifdef HOSTAPD_WDS
++		if (TRUE) {
++			new_dev_p = wds_vlan_virtualIF_init(pAd, preIfName, TRUE, ppWdev);
++			if (!new_dev_p)
++				break;
++
++			RTMP_CFG80211_AddVifEntry(pAd, new_dev_p, DevType);
++			retval = TRUE;
++		} else {
++#endif
++#ifdef CONFIG_VLAN_GTK_SUPPORT
+ 		/* max bss number && avai apiadx */
+ 		MaxNumBss = pAd->ApCfg.BssidNum;
+ 		if (!VALID_MBSS(pAd, MaxNumBss))
+@@ -573,9 +593,13 @@ BOOLEAN RTMP_CFG80211_VirtualIF_Init(
+ 			RTMP_CFG80211_AddVifEntry(pAd, vg_info->vlan_dev, DevType);
+ 			(*ppWdev) = pWdev;
+ 			retval = TRUE;
++			}
++#endif /*CONFIG_VLAN_GTK_SUPPORT*/
++#ifdef HOSTAPD_WDS
+ 		}
+-		break;
+ #endif
++		break;
++#endif /* defined(CONFIG_VLAN_GTK_SUPPORT) || defined(HOSTAPD_WDS) */
+ 
+ #ifdef CONFIG_STA_SUPPORT
+ 	case RT_CMD_80211_IFTYPE_STATION:
+diff --git a/mt_wifi/os/linux/cfg80211/cfg80211_util.c b/mt_wifi/os/linux/cfg80211/cfg80211_util.c
+index cb74944..98f1622 100644
+--- a/mt_wifi/os/linux/cfg80211/cfg80211_util.c
++++ b/mt_wifi/os/linux/cfg80211/cfg80211_util.c
+@@ -623,6 +623,9 @@ VOID CFG80211OS_NewSta(IN PNET_DEV pNetDev,
+ #if defined(CFG_CFG80211_VERSION) && (KERNEL_VERSION(6, 1, 0) <= CFG_CFG80211_VERSION)
+ 		if (assoc_resp_frame && (assoc_resp_len > 0)) {
+ 			mgmt = (struct ieee80211_mgmt *) assoc_resp_frame;
++#ifdef HOSTAPD_WDS
++			sinfo->aid = mgmt->u.assoc_resp.aid & (~((1 << 14) | (1 << 15)));
++#endif
+ 			sinfo->assoc_resp_ies = mgmt->u.assoc_resp.variable;
+ 			sinfo->assoc_resp_ies_len = assoc_resp_len - 24 - 6;
+ 		}
+diff --git a/mt_wifi/os/linux/cfg80211/cfg80211drv.c b/mt_wifi/os/linux/cfg80211/cfg80211drv.c
+index a9190c7..aad06d3 100644
+--- a/mt_wifi/os/linux/cfg80211/cfg80211drv.c
++++ b/mt_wifi/os/linux/cfg80211/cfg80211drv.c
+@@ -3103,7 +3103,7 @@ VOID CFG80211_InitTxSCallBack(RTMP_ADAPTER *pAd)
+ 	MTWF_DBG(NULL, DBG_CAT_CFG, CATCFG_CMD, DBG_LVL_INFO, "\n");
+ }
+ 
+-#ifdef CONFIG_VLAN_GTK_SUPPORT
++#if defined(CONFIG_VLAN_GTK_SUPPORT) || defined(HOSTAPD_WDS)
+ struct wifi_dev *CFG80211_GetWdevByVlandev(PRTMP_ADAPTER pAd, PNET_DEV vlan_dev)
+ {
+ 	UINT8 apidx;
+@@ -4653,6 +4653,9 @@ static int CFG80211DRV_OpsStaChg(
+ {
+ 	MAC_TABLE_ENTRY *pEntry;
+ 	struct mt_priv_ops_change_sta_info *mt_priv_info;
++#ifdef HOSTAPD_WDS
++	STA_TR_ENTRY *tr_entry  = NULL;
++#endif
+ 	struct mt_cfg80211_vndr_ctrl *ctrl_data = (struct mt_cfg80211_vndr_ctrl *)ctrl_data_;
+ 
+ 	mt_priv_info = ctrl_data->data;
+@@ -4688,6 +4691,28 @@ static int CFG80211DRV_OpsStaChg(
+ 			}
+ 		}
+ 	}
++#ifdef HOSTAPD_WDS
++	if (mt_os_net_dev_is_wds_vlan(mt_priv_info->vlan_dev)) {
++		if (!pEntry) {
++			MTWF_DBG(NULL, DBG_CAT_AP, CATAP_HOSTAPD_WDS, DBG_LVL_ERROR,
++				"%s() pEntry is NULL\n", __func__);
++			return -EINVAL;
++		}
++		if (IS_WCID_VALID(pAd, pEntry->wcid)) {
++			set_wds_status(pEntry, TRUE);
++			tr_entry = tr_entry_get(pAd, pEntry->wcid);
++			if (tr_entry && (tr_entry->PortSecured == WPA_802_1X_PORT_SECURED)) {
++				if (wds_set_4addr(pAd, pEntry) != NDIS_STATUS_SUCCESS) {
++					set_wds_status(pEntry, FALSE);
++					return -EINVAL;
++				}
++			}
++
++			mt_os_net_dev_set_wds_sta(mt_priv_info->vlan_dev, pEntry);
++			pEntry->VLAN_netdev = mt_priv_info->vlan_dev;
++		}
++	}
++#endif
+ #ifdef CONFIG_VLAN_GTK_SUPPORT
+ 	if ((mt_priv_info->vlan_id) || (mt_priv_info->vlan_dev)) {
+ 		struct vlan_gtk_info *vg_info;
+diff --git a/mt_wifi/profiles/cmm_profile.c b/mt_wifi/profiles/cmm_profile.c
+index bda71ad..f7f1b0b 100644
+--- a/mt_wifi/profiles/cmm_profile.c
++++ b/mt_wifi/profiles/cmm_profile.c
+@@ -5234,6 +5234,38 @@ static VOID readProfileVlanRxPolicyWdev(struct _RTMP_ADAPTER *pAd, RTMP_STRING *
+ 	}
+ }
+ #endif
++
++#ifdef HOSTAPD_WDS
++static void rtmp_apcli_hostapd_wds_from_file(
++	IN PRTMP_ADAPTER pAd,
++	IN char *tmpbuf,
++	IN char *pBuffer)
++{
++	char *macptr;
++	UINT32 idx;
++	long value;
++	struct wifi_dev *wdev = NULL;
++
++	if (RTMPGetKeyParameter("ApcliHostapdWDSEnable", tmpbuf, 32, pBuffer, FALSE)) {
++		for (idx = 0, macptr = rstrtok(tmpbuf, ";");
++			(macptr && idx < pAd->MaxMSTANum);
++			macptr = rstrtok(NULL, ";"), idx++) {
++			wdev = &pAd->StaCfg[idx].wdev;
++			if (kstrtol(macptr, 10, &value))
++				MTWF_PRINT("I/F STA (%s%d): error input(=%s)\n",
++					INF_MBSSID_DEV_NAME, idx, macptr);
++			else {
++				if (wdev)
++					wdev->hostapd_wds_enable = value;
++
++				MTWF_PRINT("I/F STA (%s%d) ==> hostapd_wds_enable = %d\n",
++					INF_MBSSID_DEV_NAME, idx, wdev->hostapd_wds_enable);
++			}
++		}
++	}
++}
++#endif
++
+ NDIS_STATUS	RTMPSetProfileParameters(
+ 	IN RTMP_ADAPTER *pAd,
+ 	IN RTMP_STRING *pBuffer)
+@@ -8433,6 +8465,9 @@ NDIS_STATUS	RTMPSetProfileParameters(
+ 			}
+ 		}
+ 	}
++#ifdef HOSTAPD_WDS
++	rtmp_apcli_hostapd_wds_from_file(pAd, tmpbuf, pBuffer);
++#endif
+ 	} while (0);
+ 
+ 	os_free_mem(tmpbuf);
