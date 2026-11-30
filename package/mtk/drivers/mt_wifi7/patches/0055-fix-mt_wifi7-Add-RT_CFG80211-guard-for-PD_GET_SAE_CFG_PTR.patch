@@ -1,0 +1,11 @@
+--- a/mt_wifi/include/hw_ctrl/physical_device_api.h
++++ b/mt_wifi/include/hw_ctrl/physical_device_api.h
+@@ -668,7 +668,7 @@
+ #define PD_GET_DEVICE_IRQ(_ph_dev) \
+ 	(((struct physical_device *)_ph_dev)->irq_lock)
+ 
+-#if defined(DOT11_SAE_SUPPORT) || defined(SUPP_SAE_SUPPORT)
++#if (defined(DOT11_SAE_SUPPORT) || defined(SUPP_SAE_SUPPORT)) && !defined(RT_CFG80211_SUPPORT)
+ #define PD_GET_SAE_CFG_PTR(_ph_dev) \
+ 	(&((struct physical_device *)_ph_dev)->sae_cfg)
+ #endif /* DOT11_SAE_SUPPORT || SUPP_SAE_SUPPORT */
