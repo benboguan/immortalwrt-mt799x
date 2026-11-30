@@ -1,0 +1,318 @@
+diff --git a/mt_wifi/common/cmm_cfg.c b/mt_wifi/common/cmm_cfg.c
+index 542e90b..644e7e0 100644
+--- a/mt_wifi/common/cmm_cfg.c
++++ b/mt_wifi/common/cmm_cfg.c
+@@ -898,12 +898,79 @@ INT	RT_CfgSetFixedTxPhyMode(RTMP_STRING *arg)
+ 	return fix_tx_mode;
+ }
+ 
++/*
++ * Pick a random, unicast and locally administered MAC address and apply it to
++ * the requested interface. The address is written into CurrentAddress or
++ * ExtendMBssAddr[] so that the normal MtAsicSetWdevIfAddr() flow carries it
++ * down to the netdev (mt_os_net_dev_set_addr) and to the firmware.
++ * APCLI keeps the existing per-connect regeneration (apcli_set_random_mac_addr).
++ */
++static INT RT_CfgSetRandomMacAddress(RTMP_ADAPTER *pAd, UCHAR idx, INT opmode)
++{
++	UCHAR mac[MAC_ADDR_LEN];
++	INT ret = FALSE;
++
++	NdisZeroMemory(mac, MAC_ADDR_LEN);
++	/* use the OSAL CSPRNG instead of the driver LFSR */
++	mt_os_random_get(MT_OS_RANDOM_TYPE_BYTES, mac, MAC_ADDR_LEN);
++	mac[0] = (mac[0] & 0xfc) | 0x02;	/* unicast + local administered */
++
++	switch (opmode) {
++	case OPMODE_AP:
++		if (idx == 0) {
++			COPY_MAC_ADDR(pAd->CurrentAddress, mac);
++			pAd->bLocalAdminMAC = FALSE;
++		}
++#ifdef MT_MAC
++#ifdef MBSS_SUPPORT
++		else if (idx < MAX_BEACON_NUM) {
++			COPY_MAC_ADDR(pAd->ExtendMBssAddr[idx - 1], mac);
++			pAd->bLocalAdminExtendMBssMAC = FALSE;
++		}
++#endif /* MBSS_SUPPORT */
++#endif /* MT_MAC */
++		else
++			break;
++
++		pAd->bRandomMac[idx] = TRUE;
++		ret = TRUE;
++		break;
++#ifdef MT_MAC
++#ifdef CONFIG_APSTA_MIXED_SUPPORT
++	case OPMODE_STA:
++#ifdef APCLI_RANDOM_MAC_SUPPORT
++		if (idx >= MAX_MULTI_STA)
++			break;
++
++		pAd->StaCfg[idx].apcli_random_mac_support = TRUE;
++		COPY_MAC_ADDR(pAd->ApcliAddr[idx], mac);
++		ret = TRUE;
++#endif /* APCLI_RANDOM_MAC_SUPPORT */
++		break;
++#endif /* CONFIG_APSTA_MIXED_SUPPORT */
++#endif /* MT_MAC */
++	default:
++		break;
++	}
++
++	if (ret == FALSE)
++		MTWF_DBG(pAd, DBG_CAT_HW, CATHW_MAC, DBG_LVL_ERROR,
++			"idx(%d) non-supported opmode(%d) for random MAC\n",
++			idx, opmode);
++
++	return ret;
++}
++
+ INT	RT_CfgSetMacAddress(RTMP_ADAPTER *pAd, RTMP_STRING *arg, UCHAR idx, INT opmode)
+ {
+ 	INT	i, mac_len;
+ 	/* Mac address acceptable format 01:02:03:04:05:06 length 17 */
+ 	mac_len = strlen(arg);
+ 
++	/* "random": the driver picks a random locally administered MAC */
++	if (strcmp(arg, "random") == 0)
++		return RT_CfgSetRandomMacAddress(pAd, idx, opmode);
++
+ 	if (mac_len != 17) {
+ 		MTWF_DBG(pAd, DBG_CAT_HW, CATHW_MAC, DBG_LVL_ERROR,
+ 			"invalid length (%d)\n", mac_len);
+@@ -923,11 +990,12 @@ INT	RT_CfgSetMacAddress(RTMP_ADAPTER *pAd, RTMP_STRING *arg, UCHAR idx, INT opmo
+ 			}
+ 
+ 			pAd->bLocalAdminMAC = TRUE;
++			pAd->bRandomMac[0] = FALSE;
+ 		}
+ 
+ #ifdef MT_MAC
+ #ifdef MBSS_SUPPORT
+-		else {
++		else if (idx < MAX_BEACON_NUM) {
+ 			for (i = 0; i < MAC_ADDR_LEN; i++) {
+ 				AtoH(arg, &pAd->ExtendMBssAddr[idx - 1][i], 1);
+ 				arg = arg + 3;
+@@ -935,20 +1003,33 @@ INT	RT_CfgSetMacAddress(RTMP_ADAPTER *pAd, RTMP_STRING *arg, UCHAR idx, INT opmo
+ 
+ 			/* TODO: Carter, is the below code still has its meaning? */
+ 			pAd->bLocalAdminExtendMBssMAC = TRUE;
++			pAd->bRandomMac[idx] = FALSE;
+ 		}
+ #endif /* MBSS_SUPPORT */
+ 
+ #ifdef CONFIG_APSTA_MIXED_SUPPORT
+ 	} else if (opmode == OPMODE_STA) {
++		if (idx >= MAX_MULTI_STA) {
++			MTWF_DBG(pAd, DBG_CAT_HW, CATHW_MAC, DBG_LVL_ERROR,
++				" idx(%d) exceeds MAX_MULTI_STA(%d)\n", idx, MAX_MULTI_STA);
++			return FALSE;
++		}
++
+ 		for (i = 0; i < MAC_ADDR_LEN; i++) {
+ 			AtoH(arg, &pAd->ApcliAddr[idx][i], 1);
+ 			arg = arg + 3;
+ 		}
++
++#ifdef APCLI_RANDOM_MAC_SUPPORT
++		/* an explicit MAC from the profile wins over the random one */
++		pAd->StaCfg[idx].apcli_random_mac_support = FALSE;
++#endif /* APCLI_RANDOM_MAC_SUPPORT */
+ #endif /* CONFIG_APSTA_MIXED_SUPPORT */
+ #endif /* MT_MAC */
+ 	} else {
+ 		MTWF_DBG(pAd, DBG_CAT_HW, CATHW_MAC, DBG_LVL_ERROR,
+-				 " idx(%d) non-supported opmode(%d)\n", idx, opmode);
++				" idx(%d) non-supported opmode(%d)\n", idx, opmode);
++		return FALSE;
+ 	}
+ 
+ 	return TRUE;
+@@ -11451,9 +11532,13 @@ INT set_apmacaddress(RTMP_ADAPTER *pAd, RTMP_STRING *arg)
+ 	if (apidx >= pAd->ApCfg.BssidNum)
+ 		return FALSE;
+ 
+-	RT_CfgSetMacAddress(pAd, arg, apidx, OPMODE_AP);
+-	MTWF_PRINT("ApMacAddress%d = "MACSTR"\n",
+-			 apidx, MAC2STR(pAd->ExtendMBssAddr[apidx-1]));
++	if (RT_CfgSetMacAddress(pAd, arg, apidx, OPMODE_AP) != TRUE)
++		return FALSE;
++
++	MTWF_PRINT("ApMacAddress%d = "MACSTR"\n", apidx,
++			MAC2STR(apidx == 0 ?
++				pAd->CurrentAddress :
++				pAd->ExtendMBssAddr[apidx - 1]));
+ 	return TRUE;
+ }
+ 
+@@ -11470,7 +11555,9 @@ INT set_apclimacaddress(RTMP_ADAPTER *pAd, RTMP_STRING *arg)
+ 
+ 	ifIndex = pObj->ioctl_if;
+ 
+-	RT_CfgSetMacAddress(pAd, arg, ifIndex, OPMODE_STA);
++	if (RT_CfgSetMacAddress(pAd, arg, ifIndex, OPMODE_STA) != TRUE)
++		return FALSE;
++
+ 	MTWF_PRINT("ApCliMacAddress%d = "MACSTR"\n",
+ 			ifIndex, MAC2STR(pAd->ApcliAddr[ifIndex]));
+ 
+diff --git a/mt_wifi/hw_ctrl/ee_flash.c b/mt_wifi/hw_ctrl/ee_flash.c
+index 553484b..e541537 100644
+--- a/mt_wifi/hw_ctrl/ee_flash.c
++++ b/mt_wifi/hw_ctrl/ee_flash.c
+@@ -424,9 +424,10 @@ static NDIS_STATUS rtmp_ee_flash_init(PRTMP_ADAPTER pAd, PUCHAR start)
+ 	UCHAR  zero_mac[MAC_ADDR_LEN]  = {0x00, 0x00, 0x00, 0x00, 0x00, 0x00};
+ 	UCHAR  band_H[] = {0x0, 0x8, 0xc};
+ 	UINT8 bandIdx = hc_get_hw_band_idx(pAd);
++	UINT8 i;
+ 
+ 	cap->ee_inited = 1;
+-	pAd->bRandomMac = 0;
++	NdisZeroMemory(pAd->bRandomMac, sizeof(pAd->bRandomMac));
+ 
+ 	if (validFlashEepromID(pAd) == FALSE) {
+ 		if (rtmp_ee_flash_reset(pAd, start) != NDIS_STATUS_SUCCESS) {
+@@ -460,7 +461,23 @@ static NDIS_STATUS rtmp_ee_flash_init(PRTMP_ADAPTER pAd, PUCHAR start)
+ 			if (!NdisEqualMemory(zeroMac, pAd->CurrentAddress, MAC_ADDR_LEN))
+ 				Addr[2] = *(UINT16 *)&pAd->CurrentAddress[4];
+ 			*(UINT16 *)(&ph_dev->EEPROMImage[addrT_offset[bandIdx]]) = le2cpu16(Addr[2]);
+-			pAd->bRandomMac = 1;
++			if (!NdisEqualMemory(zeroMac, pAd->CurrentAddress, MAC_ADDR_LEN))
++				pAd->bRandomMac[0] = FALSE;
++			else
++				pAd->bRandomMac[0] = TRUE;
++
++			/* extended BSS keep random MAC unless profile assigns one */
++			for (i = 1; i < MAX_BEACON_NUM; i++)
++				pAd->bRandomMac[i] = TRUE;
++
++			/* keep PermanentAddress in sync with the MAC written to EEPROM image */
++			pAd->PermanentAddress[0] = (UCHAR)(Addr[0] & 0xff);
++			pAd->PermanentAddress[1] = (UCHAR)(Addr[0] >> 8);
++			pAd->PermanentAddress[2] = (UCHAR)(Addr[1] & 0xff);
++			pAd->PermanentAddress[3] = (UCHAR)(Addr[1] >> 8);
++			pAd->PermanentAddress[4] = (UCHAR)(Addr[2] & 0xff);
++			pAd->PermanentAddress[5] = (UCHAR)(Addr[2] >> 8);
++
+ 			MTWF_DBG(pAd, DBG_CAT_FW, CATFW_EFUSE, DBG_LVL_WARN,
+ 				"The EEPROM in Flash is wrong, use default\n");
+ 		}
+diff --git a/mt_wifi/hw_ctrl/eeprom.c b/mt_wifi/hw_ctrl/eeprom.c
+index 059a9d6..6dbdaab 100644
+--- a/mt_wifi/hw_ctrl/eeprom.c
++++ b/mt_wifi/hw_ctrl/eeprom.c
+@@ -584,7 +584,7 @@ INT NICReadEEPROMParameters(
+ 			"Use the MAC address what is assigned from Moudle Parameter.\n");
+ 	} else {
+ 		COPY_MAC_ADDR(pAd->CurrentAddress, pAd->PermanentAddress);
+-		if (pAd->bRandomMac) {
++		if (pAd->bRandomMac[0]) {
+ 			MTWF_DBG(pAd, DBG_CAT_HW, CATHW_EEPROM, DBG_LVL_WARN,
+ 			"\n\n\n\n\n\033[1;31m[Wanrning] you are using random MAC!!!\033[0m\n"
+ 			"\033[1;31m[Wanrning]please update the MAC before use the board!!!!!!!\033[0m\n\n\n\n\n");
+diff --git a/mt_wifi/include/rtmp.h b/mt_wifi/include/rtmp.h
+index a8412a5..75d481e 100644
+--- a/mt_wifi/include/rtmp.h
++++ b/mt_wifi/include/rtmp.h
+@@ -7023,7 +7023,7 @@ struct _RTMP_ADAPTER {
+ 	BOOLEAN bLocalAdminMAC;	/* Use user changed MAC */
+ 	UCHAR PermanentAddress[MAC_ADDR_LEN];	/* Factory default MAC address */
+ 	UCHAR CurrentAddress[MAC_ADDR_LEN];	/* User changed MAC address */
+-	BOOLEAN bRandomMac;	/*use random mac address*/
++	BOOLEAN bRandomMac[MAX_BEACON_NUM];	/*use random mac address per BSS*/
+ 
+ #ifdef DOT11V_MBSSID_SUPPORT
+ 	BOOLEAN b11vExtraIe; /* Add more IEs in NT-BSS */
+diff --git a/mt_wifi/mk/config/config_ap.mk b/mt_wifi/mk/config/config_ap.mk
+index e207904..043502e 100644
+--- a/mt_wifi/mk/config/config_ap.mk
++++ b/mt_wifi/mk/config/config_ap.mk
+@@ -224,7 +224,7 @@ endif
+ #ifdef APCLI_SUPPORT
+ ifeq ($(CONFIG_APCLI),y)
+ WFLAGS += -DAPCLI_SUPPORT -DMAT_SUPPORT -DMULTI_APCLI_SUPPORT -DSCAN_SUPPORT -DMTFWD
+-WFLAGS += -DAPCLI_AUTO_CONNECT_SUPPORT -DAPCLI_AUTO_BW_TMP
++WFLAGS += -DAPCLI_AUTO_CONNECT_SUPPORT -DAPCLI_AUTO_BW_TMP -DAPCLI_RANDOM_MAC_SUPPORT
+ WFLAGS += -DCONFIG_APSTA_MIXED_SUPPORT -DETH_CONVERT_SUPPORT
+ WFLAGS += -DCONFIG_STA_SUPPORT -DCONFIG_APCLI_INF_NAME -DDHCP_UC_SUPPORT -DBT_APCLI_SUPPORT
+ #WFLAGS += -DACCOUNTING_SUPPORT
+diff --git a/mt_wifi/profiles/cmm_profile.c b/mt_wifi/profiles/cmm_profile.c
+index f7f1b0b..1694c61 100644
+--- a/mt_wifi/profiles/cmm_profile.c
++++ b/mt_wifi/profiles/cmm_profile.c
+@@ -5426,11 +5426,15 @@ NDIS_STATUS	RTMPSetProfileParameters(
+ 				if (RTMPGetKeyParameter(tok_str, tmpbuf, 25, pBuffer, TRUE)) {
+ 					retval = RT_CfgSetMacAddress(pAd, tmpbuf, i, OPMODE_AP);
+ 
+-					if (retval)
++					if (retval) {
+ 						MTWF_DBG(pAd,
+ 							DBG_CAT_CFG, CATCFG_PROFILE, DBG_LVL_INFO,
+ 							"MacAddress%d = "MACSTR"\n",
+-							i, MAC2STR(pAd->ExtendMBssAddr[i]));
++							i,
++							MAC2STR(i == 0 ?
++								pAd->CurrentAddress :
++								pAd->ExtendMBssAddr[i - 1]));
++					}
+ 				}
+ 			}
+ 
+@@ -5445,6 +5449,7 @@ NDIS_STATUS	RTMPSetProfileParameters(
+ 						"ApcliMacAddress = "MACSTR"\n",
+ 						MAC2STR(pAd->ApcliAddr[0]));
+ 			}
++#if (MAX_MULTI_STA > 1)
+ 			if (RTMPGetKeyParameter("ApcliMacAddress1", tmpbuf, 25, pBuffer, TRUE)) {
+ 				retval = RT_CfgSetMacAddress(pAd, tmpbuf, 1, OPMODE_STA);
+ 
+@@ -5453,6 +5458,7 @@ NDIS_STATUS	RTMPSetProfileParameters(
+ 						"ApcliMacAddress1 = "MACSTR"\n",
+ 						MAC2STR(pAd->ApcliAddr[1]));
+ 			}
++#endif /* MAX_MULTI_STA > 1 */
+ #endif /* CONFIG_APSTA_MIXED_SUPPORT */
+ 
+ 		}
+diff --git a/mt_wifi/sta/sta.c b/mt_wifi/sta/sta.c
+index 9a89ae8..7a67836 100644
+--- a/mt_wifi/sta/sta.c
++++ b/mt_wifi/sta/sta.c
+@@ -4372,6 +4372,13 @@ BOOLEAN apcli_set_random_mac_addr(
+ 			": pAd is NULL!\n");
+ 		return FALSE;
+ 	}
++	if (ifIndex >= MAX_MULTI_STA) {
++		MTWF_DBG(pAd, DBG_CAT_CFG, CATCFG_DBGLOG, DBG_LVL_ERROR,
++			"PE: ifIndex(%d) exceeds MAX_MULTI_STA(%d)\n",
++			ifIndex, MAX_MULTI_STA);
++		return FALSE;
++	}
++
+ 	apcli_wcid = 0;
+ 	seq_num = pAd->StaCfg[ifIndex].apcli_seq_num;
+ 
+@@ -4385,15 +4392,11 @@ BOOLEAN apcli_set_random_mac_addr(
+ 		MTWF_DBG(pAd, DBG_CAT_CFG, CATCFG_DBGLOG, DBG_LVL_NOTICE,
+ 				"PE: updating current mac addr to random and Seq_num %d\n", seq_num);
+ 
+-		pAd->ApcliAddr[ifIndex][0] = RandomByte(pAd);
+-		pAd->ApcliAddr[ifIndex][1] = RandomByte(pAd);
+-		pAd->ApcliAddr[ifIndex][2] = RandomByte(pAd);
+-		pAd->ApcliAddr[ifIndex][3] = RandomByte(pAd);
+-		pAd->ApcliAddr[ifIndex][4] = RandomByte(pAd);
+-		pAd->ApcliAddr[ifIndex][5] = RandomByte(pAd);
+-
+-		pAd->ApcliAddr[ifIndex][0] &= 0xfe;
+-		pAd->ApcliAddr[ifIndex][0] |= 0x02;
++		/* use the OSAL CSPRNG instead of the mbss LFSR */
++		mt_os_random_get(MT_OS_RANDOM_TYPE_BYTES, pAd->ApcliAddr[ifIndex],
++			MAC_ADDR_LEN);
++		pAd->ApcliAddr[ifIndex][0] &= 0xfe;	/* unicast */
++		pAd->ApcliAddr[ifIndex][0] |= 0x02;	/* locally administered */
+ 		if (wifi_sys_open(wdev) != TRUE) {
+ 			MTWF_DBG(pAd, DBG_CAT_CFG, CATCFG_DBGLOG, DBG_LVL_ERROR,
+ 				"PE: wifi_sys_open fail!!!\n");
