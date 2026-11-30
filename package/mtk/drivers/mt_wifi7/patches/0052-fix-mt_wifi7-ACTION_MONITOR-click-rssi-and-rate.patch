@@ -1,0 +1,311 @@
+diff --git a/mt_wifi/chip/mt7990/mt7990.c b/mt_wifi/chip/mt7990/mt7990.c
+index 5d3dc9d..316a509 100644
+--- a/mt_wifi/chip/mt7990/mt7990.c
++++ b/mt_wifi/chip/mt7990/mt7990.c
+@@ -12599,14 +12599,53 @@ static INT32 mt7990_trans_rxd_into_rxblk(
+ 		rx_blk->CCMP_PN = pn_total;
+ 	}
+ 
+-	rx_blk->rcpi[0] = 0;
+-	rx_blk->rcpi[1] = 0;
+-	rx_blk->rcpi[2] = 0;
+-	rx_blk->rcpi[3] = 0;
++	if (rxd_grp5) {
++		/* C-RXV 4th cycle: RCPI of path0~3, one byte per path */
++		rx_blk->rcpi[0] = (rxd_grp5->rxd_30 & BITS(0, 7)) >> 0;
++		rx_blk->rcpi[1] = (rxd_grp5->rxd_30 & BITS(8, 15)) >> 8;
++		rx_blk->rcpi[2] = (rxd_grp5->rxd_30 & BITS(16, 23)) >> 16;
++		rx_blk->rcpi[3] = (rxd_grp5->rxd_30 & BITS(24, 31)) >> 24;
++	} else {
++		rx_blk->rcpi[0] = 0;
++		rx_blk->rcpi[1] = 0;
++		rx_blk->rcpi[2] = 0;
++		rx_blk->rcpi[3] = 0;
++	}
+ 
+ 	for (i = 0; i < MAX_ANTENNA_NUM; i++)
+ 		rx_blk->rx_signal.raw_rssi[i] = RCPI_TO_RSSI(rx_blk->rcpi[i]);
+ 
++	/* RX rate/mode snapshot, consumed by pEntry->LastRxRate & RX stats */
++	if (rxd_grp3)
++		rx_blk->rx_rate.field.MCS = rxd_grp3->rxd_20 & BITS(0, 6);
++
++	if (rxd_grp5) {
++		UINT8 rx_mode = (rxd_grp5->rxd_24 & BITS(4, 7)) >> 4;
++
++		rx_blk->rx_rate.field.BW = (rxd_grp5->rxd_24 & BITS(8, 10)) >> 8;
++		rx_blk->rx_rate.field.ShortGI =
++			(((rxd_grp5->rxd_24 & BITS(13, 14)) >> 13) ? 1 : 0);
++
++		/* squeeze 4-bit HW mode into the 3-bit field.MODE */
++		switch (rx_mode) {
++		case MODE_HE_24G:
++		case MODE_HE_SU:
++		case MODE_HE_EXT_SU:
++		case MODE_HE_TRIG:
++		case MODE_HE_MU:
++			rx_blk->rx_rate.field.MODE = MODE_HE;
++			break;
++		case MODE_EHT_ER_SU:
++		case MODE_EHT_TB:
++		case MODE_EHT_MU:
++			rx_blk->rx_rate.field.MODE = MODE_EHT;
++			break;
++		default:
++			rx_blk->rx_rate.field.MODE =
++				(rx_mode <= MODE_EHT) ? rx_mode : MODE_HE;
++			break;
++		}
++	}
+ 
+ 	if (((HAL_RX_STATUS_GET_GROUP_VLD(rxd_grp0)
+ 			& (BMAC_GROUP_VLD_3 | BMAC_GROUP_VLD_5))
+diff --git a/mt_wifi/chip/mt7992/mt7992.c b/mt_wifi/chip/mt7992/mt7992.c
+index 7e2ebec..49717ef 100644
+--- a/mt_wifi/chip/mt7992/mt7992.c
++++ b/mt_wifi/chip/mt7992/mt7992.c
+@@ -13156,14 +13156,54 @@ static INT32 mt7992_trans_rxd_into_rxblk(
+ 		rx_blk->CCMP_PN = pn_total;
+ 	}
+ 
+-	rx_blk->rcpi[0] = 0;
+-	rx_blk->rcpi[1] = 0;
+-	rx_blk->rcpi[2] = 0;
+-	rx_blk->rcpi[3] = 0;
++	if (rxd_grp5) {
++		/* C-RXV 4th cycle: RCPI of path0~3, one byte per path */
++		rx_blk->rcpi[0] = (rxd_grp5->rxd_30 & BITS(0, 7)) >> 0;
++		rx_blk->rcpi[1] = (rxd_grp5->rxd_30 & BITS(8, 15)) >> 8;
++		rx_blk->rcpi[2] = (rxd_grp5->rxd_30 & BITS(16, 23)) >> 16;
++		rx_blk->rcpi[3] = (rxd_grp5->rxd_30 & BITS(24, 31)) >> 24;
++	} else {
++		rx_blk->rcpi[0] = 0;
++		rx_blk->rcpi[1] = 0;
++		rx_blk->rcpi[2] = 0;
++		rx_blk->rcpi[3] = 0;
++	}
+ 
+ 	for (i = 0; i < MAX_ANTENNA_NUM; i++)
+ 		rx_blk->rx_signal.raw_rssi[i] = RCPI_TO_RSSI(rx_blk->rcpi[i]);
+ 
++	/* RX rate/mode snapshot, consumed by pEntry->LastRxRate & RX stats */
++	if (rxd_grp3)
++		rx_blk->rx_rate.field.MCS = rxd_grp3->rxd_20 & BITS(0, 6);
++
++	if (rxd_grp5) {
++		UINT8 rx_mode = (rxd_grp5->rxd_24 & BITS(4, 7)) >> 4;
++
++		rx_blk->rx_rate.field.BW = (rxd_grp5->rxd_24 & BITS(8, 10)) >> 8;
++		rx_blk->rx_rate.field.ShortGI =
++			(((rxd_grp5->rxd_24 & BITS(13, 14)) >> 13) ? 1 : 0);
++
++		/* squeeze 4-bit HW mode into the 3-bit field.MODE */
++		switch (rx_mode) {
++		case MODE_HE_24G:
++		case MODE_HE_SU:
++		case MODE_HE_EXT_SU:
++		case MODE_HE_TRIG:
++		case MODE_HE_MU:
++			rx_blk->rx_rate.field.MODE = MODE_HE;
++			break;
++		case MODE_EHT_ER_SU:
++		case MODE_EHT_TB:
++		case MODE_EHT_MU:
++			rx_blk->rx_rate.field.MODE = MODE_EHT;
++			break;
++		default:
++			rx_blk->rx_rate.field.MODE =
++				(rx_mode <= MODE_EHT) ? rx_mode : MODE_HE;
++			break;
++		}
++	}
++
+ 	if (((HAL_RX_STATUS_GET_GROUP_VLD(rxd_grp0)
+ 			& (BMAC_GROUP_VLD_3 | BMAC_GROUP_VLD_5))
+ 		== (BMAC_GROUP_VLD_3 | BMAC_GROUP_VLD_5))
+diff --git a/mt_wifi/chip/mt7993/mt7993.c b/mt_wifi/chip/mt7993/mt7993.c
+index 77884b7..64dc8d5 100644
+--- a/mt_wifi/chip/mt7993/mt7993.c
++++ b/mt_wifi/chip/mt7993/mt7993.c
+@@ -12802,14 +12802,54 @@ static INT32 mt7993_trans_rxd_into_rxblk(
+ 		rx_blk->CCMP_PN = pn_total;
+ 	}
+ 
+-	rx_blk->rcpi[0] = 0;
+-	rx_blk->rcpi[1] = 0;
+-	rx_blk->rcpi[2] = 0;
+-	rx_blk->rcpi[3] = 0;
++	if (rxd_grp5) {
++		/* C-RXV 4th cycle: RCPI of path0~3, one byte per path */
++		rx_blk->rcpi[0] = (rxd_grp5->rxd_30 & BITS(0, 7)) >> 0;
++		rx_blk->rcpi[1] = (rxd_grp5->rxd_30 & BITS(8, 15)) >> 8;
++		rx_blk->rcpi[2] = (rxd_grp5->rxd_30 & BITS(16, 23)) >> 16;
++		rx_blk->rcpi[3] = (rxd_grp5->rxd_30 & BITS(24, 31)) >> 24;
++	} else {
++		rx_blk->rcpi[0] = 0;
++		rx_blk->rcpi[1] = 0;
++		rx_blk->rcpi[2] = 0;
++		rx_blk->rcpi[3] = 0;
++	}
+ 
+ 	for (i = 0; i < MAX_ANTENNA_NUM; i++)
+ 		rx_blk->rx_signal.raw_rssi[i] = RCPI_TO_RSSI(rx_blk->rcpi[i]);
+ 
++	/* RX rate/mode snapshot, consumed by pEntry->LastRxRate & RX stats */
++	if (rxd_grp3)
++		rx_blk->rx_rate.field.MCS = rxd_grp3->rxd_20 & BITS(0, 6);
++
++	if (rxd_grp5) {
++		UINT8 rx_mode = (rxd_grp5->rxd_24 & BITS(4, 7)) >> 4;
++
++		rx_blk->rx_rate.field.BW = (rxd_grp5->rxd_24 & BITS(8, 10)) >> 8;
++		rx_blk->rx_rate.field.ShortGI =
++			(((rxd_grp5->rxd_24 & BITS(13, 14)) >> 13) ? 1 : 0);
++
++		/* squeeze 4-bit HW mode into the 3-bit field.MODE */
++		switch (rx_mode) {
++		case MODE_HE_24G:
++		case MODE_HE_SU:
++		case MODE_HE_EXT_SU:
++		case MODE_HE_TRIG:
++		case MODE_HE_MU:
++			rx_blk->rx_rate.field.MODE = MODE_HE;
++			break;
++		case MODE_EHT_ER_SU:
++		case MODE_EHT_TB:
++		case MODE_EHT_MU:
++			rx_blk->rx_rate.field.MODE = MODE_EHT;
++			break;
++		default:
++			rx_blk->rx_rate.field.MODE =
++				(rx_mode <= MODE_EHT) ? rx_mode : MODE_HE;
++			break;
++		}
++	}
++
+ 	if (((HAL_RX_STATUS_GET_GROUP_VLD(rxd_grp0)
+ 			& (BMAC_GROUP_VLD_3 | BMAC_GROUP_VLD_5))
+ 		== (BMAC_GROUP_VLD_3 | BMAC_GROUP_VLD_5))
+diff --git a/mt_wifi/common/cmm_data.c b/mt_wifi/common/cmm_data.c
+index 149a94f..dde38a8 100644
+--- a/mt_wifi/common/cmm_data.c
++++ b/mt_wifi/common/cmm_data.c
+@@ -6662,6 +6662,14 @@ NDIS_STATUS rx_packet_process(
+ 			RELEASE_NDIS_PACKET(pAd, pRxPacket, NDIS_STATUS_FAILURE);
+ 			return NDIS_STATUS_SUCCESS;
+ 		}
++#ifdef ACTION_MONITOR_SUPPORT
++		/* mirror action/probe frames to the click monitor dev (cloned skb) */
++		if (FC->SubType == SUBTYPE_ACTION ||
++			FC->SubType == SUBTYPE_ACTION_NO_ACK ||
++			FC->SubType == SUBTYPE_PROBE_REQ)
++			Action_Mon_RxPkt(pAd, pRxBlk,
++				(FC->SubType == SUBTYPE_PROBE_REQ) ? TRUE : FALSE);
++#endif
+ 		dev_rx_mgmt_frm(pAd, pRxBlk);
+ 		break;
+ 
+diff --git a/mt_wifi/include/chip/mac_mt/fmac/fmac_rxd.h b/mt_wifi/include/chip/mac_mt/fmac/fmac_rxd.h
+index 23be645..24f0fe8 100644
+--- a/mt_wifi/include/chip/mac_mt/fmac/fmac_rxd.h
++++ b/mt_wifi/include/chip/mac_mt/fmac/fmac_rxd.h
+@@ -370,10 +370,10 @@ enum {
+ 	CONNAC2X_RX_VT_RCPI1_OFFSET)
+ #define HAL_MAC_CONNAC2X_RX_VT_GET_RCPI2(_prHwMacRxStsGroup5)	\
+ (((_prHwMacRxStsGroup5)->rxd_24 & CONNAC2X_RX_VT_RCPI2_MASK) >> \
+-	CONNAC2X_RX_VT_RCPI0_OFFSET)
++	CONNAC2X_RX_VT_RCPI2_OFFSET)
+ #define HAL_MAC_CONNAC2X_RX_VT_GET_RCPI3(_prHwMacRxStsGroup5)	\
+ (((_prHwMacRxStsGroup5)->rxd_24 & CONNAC2X_RX_VT_RCPI3_MASK) >> \
+-	CONNAC2X_RX_VT_RCPI1_OFFSET)
++	CONNAC2X_RX_VT_RCPI3_OFFSET)
+ 
+ /* Group5 C-B-4 */
+ #define HAL_MAC_CONNAC2X_RX_VT_GET_SPATIAL_REUSE1(_prHwMacRxStsGroup5)	\
+diff --git a/mt_wifi/include/rtmp.h b/mt_wifi/include/rtmp.h
+index b147465..e42fc1c 100644
+--- a/mt_wifi/include/rtmp.h
++++ b/mt_wifi/include/rtmp.h
+@@ -12648,6 +12648,7 @@ VOID Action_Monitor_Remove(RTMP_ADAPTER *pAd);
+ BOOLEAN Action_Monitor_Open(RTMP_ADAPTER *pAd, PNET_DEV dev_p);
+ BOOLEAN Action_Monitor_Close(RTMP_ADAPTER *pAd, PNET_DEV dev_p);
+ BOOLEAN ActionPktSend(RTMP_ADAPTER *pAd, struct _RX_BLK *pRxBlk, BOOLEAN isProbe);
++BOOLEAN Action_Mon_RxPkt(RTMP_ADAPTER *pAd, struct _RX_BLK *pRxBlk, BOOLEAN isProbe);
+ #endif
+ #ifdef ERR_RECOVERY
+ INT	Set_ErrDetectOn_Proc(
+diff --git a/mt_wifi/os/linux/mt_data.c b/mt_wifi/os/linux/mt_data.c
+index 8a0e9f2..d17a1c4 100644
+--- a/mt_wifi/os/linux/mt_data.c
++++ b/mt_wifi/os/linux/mt_data.c
+@@ -627,7 +627,8 @@ BOOLEAN ActionPktSend(RTMP_ADAPTER *pAd, struct _RX_BLK *pRxBlk, BOOLEAN isProbe
+ 	struct click_wifi_extra *click_extra_hdr;
+ 	UINT16  extra_header_len =  sizeof(struct click_wifi_extra);
+ 	UINT8 ant_idx, nss;
+-	INT8 rssi = 0, cur_rssi;
++	INT16 rssi = 0;
++	INT8 cur_rssi;
+ 	INT8 noise;
+ 	UINT8 silence;
+ 	UINT i;
+@@ -715,6 +716,8 @@ BOOLEAN ActionPktSend(RTMP_ADAPTER *pAd, struct _RX_BLK *pRxBlk, BOOLEAN isProbe
+ 
+ 		/*==rssi==*/
+ 		nss = pAd->Antenna.field.RxPath;
++		if (nss == 0)
++			nss = 1;
+ 
+ 		for (ant_idx = 0; ant_idx < nss; ant_idx++) {
+ 			cur_rssi = ConvertToRssi(pAd, (struct raw_rssi_info *)(&pRxBlk->rx_signal.raw_rssi[0]), ant_idx);
+@@ -726,7 +729,7 @@ BOOLEAN ActionPktSend(RTMP_ADAPTER *pAd, struct _RX_BLK *pRxBlk, BOOLEAN isProbe
+ 		/*get average rssi*/
+ 		rssi = rssi / nss;
+ 
+-		click_extra_hdr->rssi = rssi;
++		click_extra_hdr->rssi = (UCHAR)rssi;
+ 
+ 		/*==silence==*/
+ 		/*get noise floor*/
+@@ -741,7 +744,7 @@ BOOLEAN ActionPktSend(RTMP_ADAPTER *pAd, struct _RX_BLK *pRxBlk, BOOLEAN isProbe
+ 
+ 		/*==power==*/
+ 		/*power = rssi - silence*/
+-		click_extra_hdr->power = rssi - silence;
++		click_extra_hdr->power = (UCHAR)(rssi - silence);
+ 
+ 		/*==retries==*/
+ 		/* Tx retrys, optional or can be initialized to 0*/
+@@ -817,8 +820,32 @@ BOOLEAN ActionPktSend(RTMP_ADAPTER *pAd, struct _RX_BLK *pRxBlk, BOOLEAN isProbe
+ 	}
+ 	return bProcessed;
+ }
+-#endif
++/*
++ * Hand one RX frame to the click monitor interface without stealing it from
++ * the normal RX path: ActionPktSend works on the skb (trim/push header), so
++ * feed it a clone and keep the original intact for mgmt processing.
++ */
++BOOLEAN Action_Mon_RxPkt(RTMP_ADAPTER *pAd, struct _RX_BLK *pRxBlk, BOOLEAN isProbe)
++{
++	struct _RX_BLK mon_blk;
++	struct sk_buff *skb, *mon_skb;
++
++	if (!pAd || !pRxBlk || !pRxBlk->pRxPacket ||
++		!pAd->bActionMonOn || !pAd->act_mon_wdev.if_dev)
++		return FALSE;
+ 
++	skb = RTPKT_TO_OSPKT(pRxBlk->pRxPacket);
++	mon_skb = skb_copy(skb, GFP_ATOMIC);
++	if (!mon_skb)
++		return FALSE;
++
++	mon_blk = *pRxBlk;
++	mon_blk.pRxPacket = (void *)mon_skb;
++	mon_blk.DataSize = mon_skb->len;
++
++	return ActionPktSend(pAd, &mon_blk, isProbe);
++}
++#endif
+ #ifdef ETH_CONVERT_SUPPORT
+ static inline BOOLEAN rtmp_clone_mac_snoop(
+ 	RTMP_ADAPTER *pAd,

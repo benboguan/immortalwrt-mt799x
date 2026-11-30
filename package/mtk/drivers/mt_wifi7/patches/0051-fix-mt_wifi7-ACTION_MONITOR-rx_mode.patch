@@ -1,0 +1,60 @@
+diff --git a/mt_wifi/chip/mt7990/mt7990.c b/mt_wifi/chip/mt7990/mt7990.c
+index 642bf5b..5d3dc9d 100644
+--- a/mt_wifi/chip/mt7990/mt7990.c
++++ b/mt_wifi/chip/mt7990/mt7990.c
+@@ -12400,6 +12400,11 @@ static INT32 mt7990_trans_rxd_into_rxblk(
+ 	rx_blk->bss_idx = HAL_RX_STATUS_GET_BSSID(rxd_grp0);
+ 	rx_blk->sec_mode = HAL_RX_STATUS_GET_SEC_MODE(rxd_grp0);
+ 	rx_blk->key_idx = HAL_RX_STATUS_GET_KID(rxd_grp0);
++
++	/* precise RX phy mode (RXD GROUP5: 4-bit rx_mode, 0..15) */
++	rx_blk->rx_mode = 0;
++	if (rxd_grp5)
++		rx_blk->rx_mode = (rxd_grp5->rxd_24 & BITS(4, 7)) >> 4;
+ #if defined(WIFI_DIAG) && defined(MT7915) && defined(BELLWETHER)
+ 	diag_get_snr(pAd, rx_blk->wcid, (UCHAR *)rxd_grp3);
+ #endif
+diff --git a/mt_wifi/chip/mt7992/mt7992.c b/mt_wifi/chip/mt7992/mt7992.c
+index 54235bd..7e2ebec 100644
+--- a/mt_wifi/chip/mt7992/mt7992.c
++++ b/mt_wifi/chip/mt7992/mt7992.c
+@@ -12966,6 +12966,11 @@ static INT32 mt7992_trans_rxd_into_rxblk(
+ 	rx_blk->bss_idx = HAL_RX_STATUS_GET_BSSID(rxd_grp0);
+ 	rx_blk->sec_mode = HAL_RX_STATUS_GET_SEC_MODE(rxd_grp0);
+ 	rx_blk->key_idx = HAL_RX_STATUS_GET_KID(rxd_grp0);
++
++	/* precise RX phy mode (RXD GROUP5: 4-bit rx_mode, 0..15) */
++	rx_blk->rx_mode = 0;
++	if (rxd_grp5)
++		rx_blk->rx_mode = (rxd_grp5->rxd_24 & BITS(4, 7)) >> 4;
+ 	if (HAL_RX_STATUS_GET_HTC(rxd_grp0))
+ 		RX_BLK_SET_FLAG(rx_blk, fRX_HTC);
+ 
+diff --git a/mt_wifi/chip/mt7993/mt7993.c b/mt_wifi/chip/mt7993/mt7993.c
+index 9cce9de..77884b7 100644
+--- a/mt_wifi/chip/mt7993/mt7993.c
++++ b/mt_wifi/chip/mt7993/mt7993.c
+@@ -12609,6 +12609,11 @@ static INT32 mt7993_trans_rxd_into_rxblk(
+ 	rx_blk->bss_idx = HAL_RX_STATUS_GET_BSSID(rxd_grp0);
+ 	rx_blk->sec_mode = HAL_RX_STATUS_GET_SEC_MODE(rxd_grp0);
+ 	rx_blk->key_idx = HAL_RX_STATUS_GET_KID(rxd_grp0);
++
++	/* precise RX phy mode (RXD GROUP5: 4-bit rx_mode, 0..15) */
++	rx_blk->rx_mode = 0;
++	if (rxd_grp5)
++		rx_blk->rx_mode = (rxd_grp5->rxd_24 & BITS(4, 7)) >> 4;
+ #if defined(WIFI_DIAG) && defined(MT7915) && defined(BELLWETHER)
+ 	diag_get_snr(pAd, rx_blk->wcid, (UCHAR *)rxd_grp3);
+ #endif
+diff --git a/mt_wifi/include/hw_ctrl/wlan_tr.h b/mt_wifi/include/hw_ctrl/wlan_tr.h
+index ca85160..3b08fa8 100644
+--- a/mt_wifi/include/hw_ctrl/wlan_tr.h
++++ b/mt_wifi/include/hw_ctrl/wlan_tr.h
+@@ -487,6 +487,7 @@ struct _RX_BLK {
+ 	struct rx_signal_info rx_signal;
+ 	s8 ldpc_ex_sym;
+ 	union _HTTRANSMIT_SETTING rx_rate;
++	u8 rx_mode;		/* precise RX phy mode from RXD GROUP5 (4-bit, MODE_CCK .. MODE_EHT_MU) */
+ 	u32 rxv2_cyc1;
+ 	u32 rxv2_cyc2;
+ 	u32 rxv2_cyc3;
